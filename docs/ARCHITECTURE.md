@@ -94,8 +94,7 @@ Then add `from . import notion` at the bottom of `skills/__init__.py`.
 
 | Next step | How |
 |---|---|
-| **Notion notes** | A `notion.py` skill using the official Notion API (integration token in `.env`), or the official Notion MCP server added to the MCP config. |
-| **Email** | A `mail.py` skill using the Gmail API (OAuth) or IMAP. Start read-only; sending will always require confirmation. |
+| **Notion, Gmail, Calendar** | Done in subscription mode: the connectors of the user's Claude account are loaded by Claude Code, reads are allowed and changes wait for a spoken "yes" (`rubai/permissions.py`, `approve` tool of the MCP server). The API backend would need its own skills. |
 | **Webcam / gestures** | In the browser: `getUserMedia` + MediaPipe (hand and face tracking) in `app.js`, sending Claude only events ("hand raised") or a frame when asked a visual question. |
 | **Wake word** ("Rubai?") | Replace push-to-talk with keyword spotting (openWakeWord / Porcupine). |
 | **Memory** | Store conversations and "memories" in SQLite so R.U.B.A.I remembers you between sessions. |

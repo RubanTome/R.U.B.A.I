@@ -122,10 +122,38 @@ Good to know about the subscription mode:
   heavy use can hit the usage limit; R.U.B.A.I then shows the message and you
   wait for the limit to reset.
 - Each answer starts a Claude Code process, which adds a few seconds of delay.
-- Claude Code's own tools (files, terminal, web) are turned off. Claude only
-  gets R.U.B.A.I skills, served through MCP.
+- Claude Code's own tools (files, terminal, web) are turned off. Claude gets
+  R.U.B.A.I skills and your connected apps (see below).
 - Your subscription is personal: use it for yourself, don't expose R.U.B.A.I
   to other people.
+
+## Your connected apps (Notion, Gmail, Calendar...)
+
+In subscription mode, R.U.B.A.I can use the same apps as your Claude Code:
+
+- **Connectors of your Claude account**: the ones you added at
+  [claude.ai/customize/connectors](https://claude.ai/customize/connectors)
+  (Notion, Gmail, Google Calendar...). Claude Code loads them by itself when it
+  is signed in with your Claude subscription (not with an API key).
+- **Your own MCP servers** added to Claude Code with `--scope user`.
+
+To check what R.U.B.A.I will see, run `claude mcp list` in a terminal, or `/mcp`
+inside `claude`. A connector marked as needing authentication must be signed in
+again on claude.ai (or from `/mcp`).
+
+Safety: R.U.B.A.I lets Claude **read** freely (search, list, get...). Anything
+that **changes** your data (create, send, update, delete...) is blocked until
+you confirm: Claude tells you what it is about to do, you answer "yes" ("oui",
+"vas-y"...), and the action is allowed for that answer only. Claude Code's
+file and terminal tools stay off.
+
+Good to know:
+
+- MCP servers added to the **Claude desktop app** (its `claude_desktop_config.json`)
+  are not shared with Claude Code. Add them to Claude Code with
+  `claude mcp add --scope user ...`, or add the app as a connector on claude.ai.
+- A server added to Claude Code without `--scope user` only exists in the
+  folder where you added it, so R.U.B.A.I does not see it.
 
 ## Usage
 

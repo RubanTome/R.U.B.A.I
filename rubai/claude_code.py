@@ -5,8 +5,11 @@ Claude Code command line tool installed on your computer. Claude Code is signed
 in with your Claude subscription (Pro, Max...), so every question counts against
 your plan's usage limits and nothing is billed per request.
 
-- Claude Code's built-in tools (files, shell...) are turned off: R.U.B.A.I only
-  gets its own skills, served over MCP (see skills/mcp_server.py).
+- Claude Code's built-in tools (files, shell, web...) are turned off.
+- Claude gets R.U.B.A.I's own skills (served over MCP, see skills/mcp_server.py)
+  plus the apps connected to your Claude account (Notion, Gmail, Calendar...)
+  and your user-scope MCP servers. Reading is allowed; any change needs your
+  confirmation first (see permissions.py).
 - The conversation is kept by resuming the same Claude Code session.
 """
 
@@ -21,6 +24,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from . import permissions
 from .brain import SYSTEM_PROMPT, BrainError
 from .config import settings
 
@@ -38,6 +42,15 @@ INSTALL_HINT = (
     "Claude Code was not found. Install it (https://claude.com/claude-code), "
     "sign in with your Claude account, then restart R.U.B.A.I."
 )
+
+CONNECTORS_PROMPT = """
+
+You may have tools for the apps the user connected to their Claude account
+(Notion, Gmail, Google Calendar...). Use them to answer questions about their
+data. Reading is always allowed. Before anything that changes data (creating,
+sending, updating, deleting), say in one short sentence exactly what you will
+do and ask the user to confirm: such tools are blocked until they say yes.
+If no tool exists for an app the user mentions, say it is not connected yet."""
 
 
 class ClaudeCodeBrain:
@@ -86,13 +99,17 @@ class ClaudeCodeBrain:
             raise BrainError(INSTALL_HINT)
 
         with self._lock:
-            data = self._call(text, model or self.model)
+            self._prepare_workdir()
+            permissions.start_turn(text, self.workdir)
+            try:
+                data = self._call(text, model or self.model)
+            finally:
+                permissions.end_turn(self.workdir)
             self.session_id = data.get("session_id") or self.session_id
             self.last_model = _main_model(data) or self.last_model
             return (data.get("result") or "").strip() or "..."
 
     def _call(self, text: str, model: str | None) -> dict[str, Any]:
-        self._prepare_workdir()
         args = [
             self.executable,
             "-p",
@@ -100,14 +117,19 @@ class ClaudeCodeBrain:
             "json",
             "--system-prompt-file",
             str(self.workdir / "system-prompt.txt"),
-            # No built-in tools (shell, files, web): only R.U.B.A.I skills.
+            # No built-in tools (shell, files, web).
             "--tools",
             "",
+            # R.U.B.A.I skills, on top of your claude.ai connectors and
+            # user-scope MCP servers, which Claude Code loads by itself.
             "--mcp-config",
             str(self.workdir / "mcp.json"),
-            "--strict-mcp-config",
             "--allowedTools",
             "mcp__rubai",
+            # Every other tool call is checked by R.U.B.A.I: reading is
+            # allowed, changes wait for your "yes".
+            "--permission-prompt-tool",
+            "mcp__rubai__approve",
             "--effort",
             "low",
         ]
@@ -163,13 +185,18 @@ class ClaudeCodeBrain:
         not pick up any project instructions by accident.
         """
         self.workdir.mkdir(parents=True, exist_ok=True)
-        (self.workdir / "system-prompt.txt").write_text(SYSTEM_PROMPT, encoding="utf-8")
+        (self.workdir / "system-prompt.txt").write_text(
+            SYSTEM_PROMPT + CONNECTORS_PROMPT, encoding="utf-8"
+        )
         mcp_config = {
             "mcpServers": {
                 "rubai": {
                     "command": sys.executable,
                     "args": ["-m", "rubai.skills.mcp_server"],
-                    "env": {"PYTHONPATH": str(ROOT)},
+                    "env": {
+                        "PYTHONPATH": str(ROOT),
+                        "RUBAI_WORKDIR": str(self.workdir),
+                    },
                 }
             }
         }
