@@ -1,0 +1,32 @@
+/* Shared by every page: the token meter in the bottom-left corner. */
+
+.token-meter {
+  position: fixed;
+  left: 14px;
+  bottom: 10px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 500 11px/1.4 ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: #7f93b8;
+  background: rgba(5, 11, 26, 0.55);
+  opacity: 0.45;
+  pointer-events: auto;
+  transition: opacity 0.3s, color 0.3s;
+  user-select: none;
+}
+.token-meter:hover,
+.token-meter.live { opacity: 0.95; }
+.token-meter.live { color: #9fe1ff; }
+.token-meter.local .tm-answer { color: #4ff0c4; }
+.tm-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.token-meter.live .tm-dot { animation: tm-blink 0.9s ease-in-out infinite; }
+.tm-sep { opacity: 0.5; }
+
+@keyframes tm-blink { 50% { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .token-meter.live .tm-dot { animation: none; } }
