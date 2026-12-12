@@ -9,20 +9,25 @@ from rubai.claude_code import LOGIN_HINT, ClaudeCodeBrain
 
 
 class FakeRunner:
-    """Stands in for subprocess.run and records how Claude Code was called."""
+    """Stands in for run_streaming and records how Claude Code was called.
+
+    Each output is a result dict, a list of stream events, a raw string or an
+    exception to raise.
+    """
 
     def __init__(self, *outputs):
         self.outputs = list(outputs)
         self.calls = []
 
-    def __call__(self, args, **kwargs):
+    def __call__(self, args, on_line, **kwargs):
         self.calls.append(SimpleNamespace(args=args, **kwargs))
         out = self.outputs.pop(0)
         if isinstance(out, Exception):
             raise out
-        if isinstance(out, dict):
-            out = json.dumps(out)
-        return SimpleNamespace(stdout=out, stderr="", returncode=0)
+        lines = out if isinstance(out, list) else [out]
+        for line in lines:
+            on_line(json.dumps(line) if isinstance(line, dict) else line)
+        return SimpleNamespace(stderr="", returncode=0)
 
 
 def ok(result, session_id="sess-1"):
@@ -162,3 +167,83 @@ def test_model_choice_is_passed_to_claude_code(tmp_path):
     first, second = runner.calls[0].args, runner.calls[1].args
     assert first[first.index("--model") + 1] == "opus"
     assert "--model" not in second
+
+
+def stream_event(event):
+    return {"type": "stream_event", "event": event}
+
+
+def test_token_counts_are_streamed_live(tmp_path, monkeypatch):
+    monkeypatch.setattr("rubai.claude_code.USAGE_EVENT_INTERVAL", 0)
+    final = ok("Hi")
+    final["usage"] = {
+        "input_tokens": 12,
+        "cache_read_input_tokens": 3000,
+        "cache_creation_input_tokens": 50,
+        "output_tokens": 40,
+    }
+    events = [
+        "some log line that is not JSON",
+        stream_event(
+            {
+                "type": "message_start",
+                "message": {
+                    "usage": {"input_tokens": 12, "cache_read_input_tokens": 3000}
+                },
+            }
+        ),
+        stream_event({"type": "content_block_delta", "delta": {"text": "Hi"}}),
+        stream_event({"type": "message_delta", "usage": {"output_tokens": 15}}),
+        stream_event({"type": "message_delta", "usage": {"output_tokens": 40}}),
+        stream_event({"type": "message_stop"}),
+        final,
+    ]
+    brain, runner = make(tmp_path, events, ok("Again"))
+    seen = []
+    assert brain.ask("Hi", on_event=seen.append) == "Hi"
+    assert [e["usage"]["output"] for e in seen] == [0, 15, 40]
+    assert seen[-1]["usage"]["cache_read"] == 3000
+    args = runner.calls[0].args
+    assert args[args.index("--output-format") + 1] == "stream-json"
+    assert "--include-partial-messages" in args
+    # The final numbers come from Claude Code's result.
+    assert brain.last_usage.to_dict() == {
+        "input": 12,
+        "cache_read": 3000,
+        "cache_write": 50,
+        "output": 40,
+        "total": 3102,
+    }
+    brain.ask("Again")  # no usage reported: counts as zero
+    assert brain.session_usage.total == 3102
+    brain.reset()
+    assert brain.session_usage.total == 0
+
+
+def test_run_streaming_with_a_real_process(tmp_path):
+    import sys
+
+    from rubai.claude_code import run_streaming
+
+    script = "import sys\nfor w in sys.stdin.read().split(): print(w, flush=True)\n"
+    lines = []
+    proc = run_streaming(
+        [sys.executable, "-c", script],
+        input="one two",
+        cwd=tmp_path,
+        env=None,
+        timeout=20,
+        on_line=lines.append,
+    )
+    assert proc.returncode == 0
+    assert [line.strip() for line in lines] == ["one", "two"]
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        run_streaming(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            input="",
+            cwd=tmp_path,
+            env=None,
+            timeout=0.5,
+            on_line=lines.append,
+        )

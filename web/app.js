@@ -208,12 +208,17 @@
     }
     const voice = browserVoices.find((v) => v.name === voiceName) || browserVoices[0] || null;
     const sentences = splitSentences(text);
+    // "speaking" right away: some browsers never fire onstart (no voice
+    // installed), which used to leave R.U.B.A.I stuck on "Thinking…".
+    setState("speaking");
+    setTimeout(() => {
+      if (state === "speaking" && !speechSynthesis.speaking && !speechSynthesis.pending) setState("idle");
+    }, 2000);
     sentences.forEach((sentence, i) => {
       const u = new SpeechSynthesisUtterance(sentence.trim());
       u.lang = language;
       if (voice) u.voice = voice;
       u.rate = 1.05;
-      if (i === 0) u.onstart = () => setState("speaking");
       if (i === sentences.length - 1) {
         u.onend = () => state === "speaking" && setState("idle");
         u.onerror = () => state === "speaking" && setState("idle");
@@ -231,21 +236,69 @@
     }
     addMessage("user", text);
     setState("thinking");
+    showTokens({ input: 0, cache_read: 0, cache_write: 0, output: 0, total: 0 }, null, true);
     try {
-      const res = await fetch("/api/chat", {
+      // Streamed answer: token counts arrive live, then the reply.
+      const res = await fetch("/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, model: modelSelect.value || null }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || `Server error (${res.status})`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail || `Server error (${res.status})`);
+      }
+      const data = await readEvents(res, (event) => {
+        if (event.type === "usage") showTokens(event.usage, null, true);
+      });
+      if (data.type === "error") throw new Error(data.detail || "Unknown error");
+      showTokens(data.usage, data.session_usage, false);
       addMessage("assistant", data.reply);
       if (data.model) $("model").textContent = data.model;
       speak(data.reply);
     } catch (err) {
+      $("tokens").classList.remove("live-count");
       addMessage("error", err.message);
       setState("idle");
     }
+  }
+
+  // Reads "data: {...}" server-sent events; returns the last one (done/error).
+  async function readEvents(res, onEvent) {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let last = { type: "error", detail: "The answer was cut off." };
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let end;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        const chunk = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (!chunk.startsWith("data: ")) continue;
+        const event = JSON.parse(chunk.slice(6));
+        if (event.type === "done" || event.type === "error") last = event;
+        else onEvent(event);
+      }
+    }
+    return last;
+  }
+
+  // ------------------------------------------------------------ tokens
+  const formatNumber = (n) => Number(n || 0).toLocaleString();
+
+  function showTokens(usage, sessionUsage, live) {
+    if (usage) {
+      const input = (usage.input || 0) + (usage.cache_read || 0) + (usage.cache_write || 0);
+      $("tok-answer").textContent = formatNumber(usage.total);
+      $("tok-in").textContent = formatNumber(input);
+      $("tok-cache").textContent = formatNumber(usage.cache_read);
+      $("tok-out").textContent = formatNumber(usage.output);
+    }
+    if (sessionUsage) $("tok-session").textContent = formatNumber(sessionUsage.total);
+    $("tokens").classList.toggle("live-count", live);
   }
 
   // ------------------------------- mode 1: local recording + Whisper
@@ -536,6 +589,7 @@
     stopSpeaking();
     await fetch("/api/reset", { method: "POST" });
     logEl.innerHTML = "";
+    showTokens({ total: 0 }, { total: 0 }, false);
     setState("idle");
   });
 
@@ -544,6 +598,7 @@
     .then((r) => r.json())
     .then((h) => {
       if (h.language) language = h.language;
+      if (h.session_usage) showTokens(null, h.session_usage, false);
       neuralVoices = Array.isArray(h.voices) ? h.voices : [];
       defaultVoice = h.default_voice || (neuralVoices[0] && neuralVoices[0].id) || "";
       loadBrowserVoices();

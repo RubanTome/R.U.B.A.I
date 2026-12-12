@@ -93,3 +93,22 @@ def test_model_choice_for_one_question(fake_client):
     assert client.calls[1]["model"] == "claude-haiku-5-5"
     # No server-side refusal fallback is offered for Haiku.
     assert "fallbacks" not in client.calls[1]
+
+
+def test_token_usage_is_counted(fake_client):
+    from types import SimpleNamespace
+
+    first = response([tool_use_block("current_datetime")], stop_reason="tool_use")
+    first.usage = SimpleNamespace(input_tokens=100, output_tokens=20)
+    second = response([text_block("Il est midi.")])
+    second.usage = SimpleNamespace(
+        input_tokens=30, cache_read_input_tokens=100, output_tokens=10
+    )
+    brain = Brain(client=fake_client(first, second))
+    events = []
+    brain.ask("Quelle heure ?", on_event=events.append)
+    assert [e["usage"]["output"] for e in events] == [20, 30]
+    assert brain.last_usage.to_dict()["total"] == 260
+    assert brain.session_usage.total == 260
+    brain.reset()
+    assert brain.session_usage.total == 0
