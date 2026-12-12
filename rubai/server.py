@@ -3,12 +3,13 @@
 - GET  /            -> the user interface (web/ folder)
 - POST /api/chat    -> send text to Claude, return its answer
 - POST /api/reset   -> clear the conversation
-- GET  /api/health  -> app status (API key present, model, language, skills)
+- GET  /api/health  -> app status (backend, ready, model, language, skills)
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -16,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__, skills
-from .brain import Brain, BrainError
+from .brain import BrainError, create_brain
 from .config import settings
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -30,17 +31,20 @@ class ChatResponse(BaseModel):
     reply: str
 
 
-def create_app(brain: Brain | None = None) -> FastAPI:
+def create_app(brain: Any | None = None) -> FastAPI:
     app = FastAPI(title="R.U.B.A.I", version=__version__)
-    app.state.brain = brain or Brain()
+    app.state.brain = brain or create_brain()
 
     @app.get("/api/health")
     def health() -> dict:
+        ready, hint = app.state.brain.status()
         return {
             "status": "ok",
             "version": __version__,
-            "model": app.state.brain.model,
-            "api_key": settings.api_key_present,
+            "backend": app.state.brain.backend,
+            "model": app.state.brain.model_label,
+            "ready": ready,
+            "setup_hint": hint,
             "language": settings.language,
             "skills": [s.name for s in skills.all_skills()],
         }

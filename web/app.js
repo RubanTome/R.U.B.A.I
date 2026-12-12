@@ -261,11 +261,8 @@
         language = h.language;
         pickVoice();
       }
-      if (!h.api_key) {
-        showBanner(
-          "No Claude API key found. Copy <code>.env.example</code> to <code>.env</code>, " +
-            "paste your key into <code>ANTHROPIC_API_KEY</code>, then restart the app."
-        );
+      if (!h.ready && h.setup_hint) {
+        showBanner(h.setup_hint);
       }
     })
     .catch(() => showBanner("The R.U.B.A.I server is not responding."));

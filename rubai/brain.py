@@ -1,7 +1,11 @@
 """The "brain" of R.U.B.A.I: the conversation with Claude.
 
-It keeps the conversation history, sends each message to Claude and runs the
-skills (tools) Claude asks for, until it gets a final text answer.
+Two backends are available (setting RUBAI_BACKEND):
+- "subscription" (default): Claude Code signed in with your Claude plan,
+  see claude_code.py;
+- "api": the Claude API with an API key, implemented here in ApiBrain.
+
+Both keep the conversation history and let Claude use R.U.B.A.I skills.
 """
 
 from __future__ import annotations
@@ -29,18 +33,35 @@ really ambiguous. Use your tools when they help."""
 
 # Maximum number of tool -> Claude round trips for a single question.
 MAX_TOOL_ROUNDS = 5
+DEFAULT_API_MODEL = "claude-opus-5-5"
 
 
 class BrainError(Exception):
     """A readable error to show to the user."""
 
 
-class Brain:
+class ApiBrain:
+    """Backend that calls the Claude API directly (billed per request)."""
+
+    backend = "api"
+
     def __init__(self, client: Any | None = None, model: str | None = None):
         self._client = client
-        self.model = model or settings.model
+        self.model = model or settings.model or DEFAULT_API_MODEL
         self.history: list[dict[str, Any]] = []
         self._lock = threading.Lock()
+
+    def status(self) -> tuple[bool, str | None]:
+        if self._client is None and not settings.api_key_present:
+            return False, (
+                "No Claude API key found. Copy .env.example to .env, paste your key "
+                "into ANTHROPIC_API_KEY, then restart the app."
+            )
+        return True, None
+
+    @property
+    def model_label(self) -> str:
+        return self.model
 
     @property
     def client(self) -> Any:
@@ -154,3 +175,16 @@ def _extract_text(content: list[Any]) -> str:
     return "\n".join(
         block.text for block in content if getattr(block, "type", None) == "text"
     ).strip()
+
+
+def create_brain() -> Any:
+    """Build the brain selected by RUBAI_BACKEND."""
+    if settings.backend == "api":
+        return ApiBrain()
+    if settings.backend == "subscription":
+        from .claude_code import ClaudeCodeBrain
+
+        return ClaudeCodeBrain()
+    raise ValueError(
+        f"Unknown RUBAI_BACKEND {settings.backend!r} (use 'subscription' or 'api')."
+    )
