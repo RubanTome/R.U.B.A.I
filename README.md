@@ -234,7 +234,7 @@ through database relations.
 - Drag to turn it, scroll to zoom, click a note to read its first lines and
   open it in Notion. **/** searches, **Esc** closes, **L** names, **G** glow,
   **S** slow spin, **0** whole brain. Click a lobe in the legend to show only it.
-- It reads Notion directly with a read-only integration, so it costs no Claude
+- It reads Notion directly with a read-only connection, so it costs no Claude
   tokens. Until you connect it, a sample brain is shown.
 - Setup (two minutes) and how syncing works: [docs/BRAIN.md](docs/BRAIN.md).
 

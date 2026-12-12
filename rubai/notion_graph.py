@@ -109,8 +109,14 @@ class NotionClient:
                 continue
             if res.status_code == 401:
                 raise NotionError(
-                    "Notion refused the token. Copy the integration's secret "
-                    "into RUBAI_NOTION_TOKEN in .env, then restart R.U.B.A.I."
+                    "Notion refused the token. Copy the API token of your "
+                    "connection (Configuration tab) into RUBAI_NOTION_TOKEN in "
+                    ".env, then restart R.U.B.A.I."
+                )
+            if res.status_code == 403:
+                raise NotionError(
+                    "Notion says the connection may not read content. In its "
+                    "Configuration tab, turn on Read content, then sync again."
                 )
             if res.status_code >= 400:
                 try:
@@ -120,6 +126,15 @@ class NotionClient:
                 raise NotionError(f"Notion answered {res.status_code}: {detail}")
             return res.json()
         raise NotionError("Notion is busy (too many requests). Try again later.")
+
+    def me(self) -> dict[str, str]:
+        """The connection's name and workspace, to show who is reading."""
+        data = self.request("GET", "/users/me")
+        bot = data.get("bot") or {}
+        return {
+            "connection": data.get("name") or "",
+            "workspace": bot.get("workspace_name") or "",
+        }
 
     def search_all(self) -> Iterator[dict[str, Any]]:
         """Every page and database shared with the integration."""
@@ -394,6 +409,8 @@ class BrainSync:
             "done": 0,
             "total": 0,
             "message": "",
+            "connection": "",
+            "workspace": "",
         }
 
     @property
@@ -433,12 +450,9 @@ class BrainSync:
         with self.lock:
             running = self.thread is not None and self.thread.is_alive()
             if not running:
-                self.state = {
-                    "state": "syncing",
-                    "done": 0,
-                    "total": 0,
-                    "message": "Listing your pages",
-                }
+                self.state.update(
+                    state="syncing", done=0, total=0, message="Listing your pages"
+                )
                 self.thread = threading.Thread(target=self._run, daemon=True)
                 self.thread.start()
         if wait and self.thread:
@@ -460,9 +474,14 @@ class BrainSync:
 
     def _sync(self) -> None:
         client = self.client_factory(self.token)
+        # Checks the token first, so a wrong one gets a clear message.
+        who = client.me()
+        self._progress(**who)
         items: dict[str, dict[str, Any]] = {}
+        trashed = 0
         for obj in client.search_all():
             if obj.get("in_trash") or obj.get("archived"):
+                trashed += 1
                 continue
             if obj.get("object") not in ("page", "database", "data_source"):
                 continue
@@ -470,6 +489,24 @@ class BrainSync:
             if item["id"]:
                 items[item["id"]] = item
             self._progress(total=len(items))
+
+        if not items:
+            name = who["connection"] or "R.U.B.A.I"
+            where = f" in {who['workspace']}" if who["workspace"] else ""
+            self._progress(
+                state="empty",
+                done=0,
+                total=0,
+                message=(
+                    f"Notion accepted the token, but the connection {name}{where} "
+                    "cannot read any page yet"
+                    + (f" ({trashed} found, all in the trash)" if trashed else "")
+                    + f". In Notion, open a top-level page, click ••• then "
+                    f"Connections and add {name} (or use the Content access tab "
+                    "of the connection), then sync again."
+                ),
+            )
+            return
 
         old_items = self.cache.get("items", {})
         old_details = self.cache.get("details", {})

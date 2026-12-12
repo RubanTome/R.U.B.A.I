@@ -1062,24 +1062,43 @@ let polling = null;
 
 function showStatus(status, graph) {
   const line = $("sync-line");
-  line.classList.toggle("error", status.state === "error");
   const syncing = status.state === "syncing";
+  const problem = status.configured && (status.state === "error" || status.state === "empty");
+  line.classList.toggle("error", status.state === "error");
+  line.classList.toggle("warn", status.state === "empty");
   syncButton.disabled = syncing;
   $("sync-label").textContent = syncing ? "Syncing" : "Sync Notion";
   $("progress").hidden = !syncing;
+  const where = status.workspace ? ` (${status.workspace})` : "";
   if (syncing) {
     const pct = status.total ? Math.round((status.done / status.total) * 100) : 4;
     $("progress-bar").style.width = `${pct}%`;
     line.textContent = status.total ? `${status.message}: ${status.done} of ${status.total} pages` : status.message;
   } else if (status.state === "error") {
-    line.textContent = status.message;
+    line.textContent = "The Notion sync failed.";
+  } else if (status.state === "empty") {
+    line.textContent = `No page is shared with ${status.connection || "R.U.B.A.I"} yet${where}.`;
   } else if (!status.configured) {
     line.textContent = "Sample brain. Connect Notion to see your own notes.";
   } else if (graph) {
-    line.textContent = `Synced with Notion ${ago(status.synced_at || graph.synced_at)}`;
+    line.textContent = `Synced with Notion${where} ${ago(status.synced_at || graph.synced_at)}`;
   } else {
-    line.textContent = "No notes yet. Share some pages with the integration, then sync.";
+    line.textContent = "Your notes appear after the first sync.";
   }
+
+  // The setup panel explains what to fix when something is wrong.
+  const box = $("setup-problem");
+  box.hidden = !problem;
+  box.textContent = problem ? status.message : "";
+  box.classList.toggle("error", status.state === "error");
+  $("setup-intro").hidden = problem;
+  $("setup-sync").hidden = !problem;
+  // Nothing shared yet: the message says what to do, the setup steps are done.
+  $("setup").querySelector("ol").hidden = status.state === "empty";
+  $("setup-title").textContent =
+    status.state === "empty" ? "Share your pages with R.U.B.A.I" : status.state === "error" ? "Notion could not be read" : "Connect your Notion";
+  if (problem) $("setup").hidden = false;
+  else if (status.configured && !syncing) $("setup").hidden = true;
 }
 
 async function poll() {
@@ -1105,6 +1124,7 @@ async function refresh() {
   poll();
 }
 syncButton.addEventListener("click", refresh);
+$("setup-sync").addEventListener("click", refresh);
 $("setup-close").addEventListener("click", () => {
   $("setup").hidden = true;
 });
@@ -1120,8 +1140,8 @@ async function start(firstTime = true) {
   const real = graph && graph.nodes.length;
   if (real && (firstTime || graph.synced_at !== S.graph?.synced_at)) load(graph);
   else if (!real && !S.graph) load(sampleGraph());
+  if (firstTime) $("setup").hidden = status.configured;
   showStatus(status, real ? graph : null);
-  $("setup").hidden = status.configured || !firstTime;
   syncButton.hidden = !status.configured;
   if (status.state === "syncing") poll();
   else if (firstTime && status.configured && !real && status.state !== "error") refresh();

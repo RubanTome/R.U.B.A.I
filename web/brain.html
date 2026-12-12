@@ -94,14 +94,18 @@
 
   <section id="setup" class="setup cut" aria-labelledby="setup-title" hidden>
     <h2 id="setup-title">Connect your Notion</h2>
-    <p>This is a sample brain. To grow yours from your own pages, give R.U.B.A.I read access to Notion. It takes two minutes and uses no Claude tokens.</p>
+    <p id="setup-intro">This is a sample brain. To grow yours from your own pages, give R.U.B.A.I read access to Notion. It takes two minutes and uses no Claude tokens.</p>
+    <p id="setup-problem" class="problem" role="status" hidden></p>
     <ol>
-      <li>Open <a href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener">your Notion integrations</a>, choose <b>New integration</b>, name it R.U.B.A.I, pick your workspace and keep the type <b>Internal</b>.</li>
-      <li>In <b>Capabilities</b>, leave only <b>Read content</b> on, then save and copy the <b>Internal integration secret</b>.</li>
-      <li>In the <code>.env</code> file of R.U.B.A.I, add the line <code>RUBAI_NOTION_TOKEN=</code> followed by the secret, then restart R.U.B.A.I.</li>
-      <li>Choose the pages it may read: in the integration's <b>Access</b> tab, or on a top-level page with <b>•••</b> then <b>Connections</b>. Sub-pages follow.</li>
+      <li>In Notion, open <b>Settings</b> then <b>Connections</b>, turn on <b>Developer mode</b> and choose <b>New connection</b> (also on <a href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener">this page</a>). Name it R.U.B.A.I and pick <b>API token</b>.</li>
+      <li>In its <b>Configuration</b> tab, leave only <b>Read content</b> on, then copy the <b>API token</b>.</li>
+      <li>In the <code>.env</code> file of R.U.B.A.I, add the line <code>RUBAI_NOTION_TOKEN=</code> followed by the token, then restart R.U.B.A.I.</li>
+      <li>Choose the pages it may read: in the connection's <b>Content access</b> tab, <b>Edit access</b>, or on a top-level page with <b>•••</b>, <b>Connections</b>, <b>Add connection</b>. Sub-pages follow.</li>
     </ol>
-    <button id="setup-close" class="pill" type="button">Explore the sample</button>
+    <div class="setup-actions">
+      <button id="setup-sync" class="pill solid" type="button" hidden>Sync again</button>
+      <button id="setup-close" class="pill" type="button">Explore the sample</button>
+    </div>
   </section>
 
   <div id="fallback" class="fallback" hidden>

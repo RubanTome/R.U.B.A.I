@@ -130,6 +130,16 @@ class FakeNotion:
         if self.fail_with:
             return httpx.Response(self.fail_with, json={"message": "nope"})
         assert request.headers["Authorization"] == "Bearer secret"
+        if request.url.path == "/v1/users/me":
+            return httpx.Response(
+                200,
+                json={
+                    "object": "user",
+                    "type": "bot",
+                    "name": "R.U.B.A.I",
+                    "bot": {"workspace_name": "Home"},
+                },
+            )
         if request.url.path == "/v1/search":
             body = json.loads(request.content)
             start = int(body.get("start_cursor") or 0)
@@ -217,6 +227,22 @@ def test_second_sync_only_reads_edited_pages(tmp_path):
     assert read == {plain_id(LAUNCH), plain_id(TOGGLE)}
     titles = {n["title"] for n in sync.graph()["nodes"]}
     assert "Launch v2" in titles
+
+
+def test_nothing_shared_is_explained(tmp_path):
+    old = page("88888888-8888-8888-8888-888888888888", "Old", workspace())
+    sync = make_sync(tmp_path, FakeNotion(workspace=[{**old, "in_trash": True}]))
+    status = sync.refresh(wait=True)
+    assert status["state"] == "empty"
+    assert status["workspace"] == "Home"
+    assert "Connections and add R.U.B.A.I" in status["message"]
+    assert "1 found, all in the trash" in status["message"]
+    assert sync.graph() is None
+
+
+def test_sync_shows_who_reads(tmp_path):
+    status = make_sync(tmp_path, FakeNotion()).refresh(wait=True)
+    assert (status["connection"], status["workspace"]) == ("R.U.B.A.I", "Home")
 
 
 def test_bad_token_is_explained(tmp_path):

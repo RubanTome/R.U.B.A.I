@@ -158,7 +158,8 @@ kbd {
 }
 .tally b + * , .tally b:nth-of-type(2) { margin-left: 14px; }
 .sync-line { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
-.sync-line.error { color: #ff9b8a; pointer-events: auto; }
+.sync-line.error { color: #ff9b8a; }
+.sync-line.warn { color: #ffc95c; }
 .progress { margin-top: 8px; width: 200px; height: 2px; background: var(--line); }
 .progress span { display: block; height: 100%; width: 0; background: var(--ice); box-shadow: 0 0 8px var(--electric); transition: width 0.4s var(--ease); }
 
@@ -386,6 +387,17 @@ kbd {
   letter-spacing: 0.04em;
 }
 .pill:hover { background: rgba(159, 225, 255, 0.08); }
+.pill.solid { background: var(--ice); border-color: var(--ice); color: var(--abyss); }
+.pill.solid:hover { background: #fff; }
+.setup-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.setup .problem {
+  padding: 10px 12px;
+  border-left: 2px solid #ffc95c;
+  background: rgba(255, 201, 92, 0.08);
+  color: #ffe2a8;
+}
+.setup .problem.error { border-left-color: #ff9b8a; background: rgba(255, 155, 138, 0.08); color: #ffc9bf; }
+
 
 .fallback {
   position: fixed; inset: 0;
