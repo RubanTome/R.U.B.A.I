@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>R.U.B.A.I</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -15,7 +16,14 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
         <span class="sr-only">Conversations</span>
       </button>
-      <span class="wordmark" aria-label="RUBAI">R.U.B.A.I</span>
+      <a class="brand" href="/" aria-label="R.U.B.A.I home">
+        <img src="/static/logo.svg" alt="" width="28" height="28">
+        <span class="wordmark">R.U.B.A.I</span>
+      </a>
+      <nav class="sections" aria-label="Sections">
+        <a href="/" aria-current="page">Voice</a>
+        <a href="/brain">Brain</a>
+      </nav>
     </div>
 
     <button id="mode-chip" class="mode-chip" data-mode="ephemeral" title="Nothing is saved. Open the conversations to save one.">
@@ -35,11 +43,49 @@
 
   <!-- The voice assistant: the whole home page -->
   <main class="stage">
-    <button id="core" class="orb" data-state="idle" aria-label="Talk to R.U.B.A.I">
-      <span class="orb-halo"></span>
-      <span class="orb-arc"></span>
-      <span class="orb-shell"></span>
-      <span class="orb-core"></span>
+    <!-- R.U.B.A.I itself: the emblem reacts when you talk and when it answers -->
+    <button id="core" class="entity" data-state="idle" aria-label="Talk to R.U.B.A.I">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <defs>
+          <linearGradient id="e-r" x1="0.15" y1="0" x2="0.85" y2="1">
+            <stop offset="0" class="stop-light"/>
+            <stop offset="0.35" class="stop-ice"/>
+            <stop offset="0.75" class="stop-main"/>
+            <stop offset="1" class="stop-deep"/>
+          </linearGradient>
+          <linearGradient id="e-ring" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" class="stop-ice"/>
+            <stop offset="1" class="stop-main"/>
+          </linearGradient>
+          <radialGradient id="e-moon" cx="0.35" cy="0.35" r="0.7">
+            <stop offset="0" class="stop-light"/>
+            <stop offset="0.45" class="stop-ice"/>
+            <stop offset="1" class="stop-deep"/>
+          </radialGradient>
+          <filter id="e-glow" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="2.6" result="b"/>
+            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <g filter="url(#e-glow)" fill="none" stroke-linecap="round">
+          <circle class="e-outer" cx="100" cy="100" r="78" stroke="url(#e-ring)" stroke-width="5"
+                  stroke-dasharray="92 9 6 9 120 11 70 9 6 9 120 31"/>
+          <circle class="e-inner" cx="100" cy="100" r="69" stroke-width="1.2"
+                  stroke-dasharray="150 26 120 40 70 28"/>
+          <g transform="translate(100 100) rotate(-22)">
+            <path class="e-orbit-back" d="M92 0 A92 26 0 0 0 -92 0" stroke-width="1.6"/>
+            <circle class="e-moon e-moon-back" cx="83" cy="-11" r="4.2" opacity="0" fill="url(#e-moon)" stroke="none"/>
+          </g>
+        </g>
+        <g class="e-r" filter="url(#e-glow)" fill="url(#e-r)">
+          <path fill-rule="evenodd" d="M56 64 L130 64 L148 84 L127 107 L146 136 L124 136 L97 98 L114 98 L127 84 L120 77 L70 77 Z"/>
+          <path d="M77 92 L92 86 L92 136 L77 136 Z"/>
+        </g>
+        <g filter="url(#e-glow)" transform="translate(100 100) rotate(-22)">
+          <path class="e-orbit-front" d="M-92 0 A92 26 0 0 0 92 0" fill="none" stroke-width="2.6" stroke-linecap="round"/>
+          <circle class="e-moon e-moon-front" cx="83" cy="-11" r="5.2" fill="url(#e-moon)"/>
+        </g>
+      </svg>
     </button>
     <p id="status" class="status" aria-live="polite">Hold <kbd>Space</kbd> or press <kbd>Enter</kbd> to talk</p>
     <p id="live" class="live"></p>
