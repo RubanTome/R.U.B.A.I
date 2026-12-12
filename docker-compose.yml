@@ -8,3 +8,9 @@ services:
     ports:
       - "8000:8000"
     restart: unless-stopped
+    volumes:
+      # Keeps the downloaded Whisper model between restarts
+      - whisper-models:/home/rubai/.cache/huggingface
+
+volumes:
+  whisper-models:
