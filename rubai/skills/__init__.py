@@ -69,7 +69,7 @@ def run_skill(name: str, arguments: dict[str, Any]) -> str:
 
 # --- Compétences actives -------------------------------------------------
 # Importer un module suffit à enregistrer ses compétences.
-from . import horloge  # noqa: F401
+from . import horloge  # noqa: E402, F401
 
 # Prochaines étapes (pas encore construites) :
 # from . import notion   # lire / chercher dans tes notes Notion
