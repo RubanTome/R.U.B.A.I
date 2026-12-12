@@ -55,6 +55,39 @@ def test_answer_and_command_line(tmp_path, monkeypatch):
     assert (tmp_path / "system-prompt.txt").read_text(encoding="utf-8")
     mcp = json.loads((tmp_path / "mcp.json").read_text(encoding="utf-8"))
     assert mcp["mcpServers"]["rubai"]["args"] == ["-m", "rubai.skills.mcp_server"]
+    assert mcp["mcpServers"]["rubai"]["env"]["RUBAI_WORKDIR"] == str(tmp_path)
+
+
+def test_connectors_are_loaded_and_checked(tmp_path):
+    brain, runner = make(tmp_path, ok("ok"))
+    brain.ask("What's on my calendar?")
+    args = runner.calls[0].args
+    # Your claude.ai connectors and MCP servers are no longer skipped...
+    assert "--strict-mcp-config" not in args
+    # ...but every call goes through R.U.B.A.I's permission check.
+    assert args[args.index("--permission-prompt-tool") + 1] == "mcp__rubai__approve"
+    prompt = (tmp_path / "system-prompt.txt").read_text(encoding="utf-8")
+    assert "confirm" in prompt
+
+
+def test_a_yes_approves_the_pending_action_for_one_answer(tmp_path):
+    from rubai import permissions
+
+    seen = []
+    brain, runner = make(tmp_path, ok("Je l'envoie ?"), ok("Envoyé."))
+    runner_call = runner.__call__
+
+    def spy(args, **kwargs):
+        seen.append((tmp_path / permissions.APPROVAL_FILE).exists())
+        return runner_call(args, **kwargs)
+
+    brain._runner = spy
+    brain.ask("Envoie un mail à Paul")
+    permissions.decide("mcp__claude_ai_Gmail__send_message", {}, tmp_path)
+    brain.ask("Oui")
+    assert seen == [False, True]
+    # The approval is removed once the answer is done.
+    assert not (tmp_path / permissions.APPROVAL_FILE).exists()
 
 
 def test_conversation_resumes_the_session(tmp_path):
