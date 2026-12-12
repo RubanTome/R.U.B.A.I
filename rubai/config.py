@@ -27,6 +27,10 @@ class Settings:
     whisper_model: str = os.getenv("RUBAI_WHISPER_MODEL", "").strip()
     # Optional hint sentence for Whisper (names and words you use often).
     whisper_prompt: str = os.getenv("RUBAI_WHISPER_PROMPT", "").strip()
+    # Default voice that reads answers: a neural voice id such as
+    # fr-FR-DeniseNeural or fr-FR-HenriNeural. Empty = first voice of the
+    # language. The voice can also be picked in the app.
+    tts_voice: str = os.getenv("RUBAI_TTS_VOICE", "").strip()
     # Language used for speech recognition and the spoken voice (BCP 47 tag).
     language: str = os.getenv("RUBAI_LANGUAGE", "fr-FR")
     host: str = os.getenv("RUBAI_HOST", "127.0.0.1")

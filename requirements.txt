@@ -7,3 +7,4 @@ faster-whisper>=1.2
 # faster-whisper 1.2.1 breaks with PyAV 19 (av.open(metadata_errors=...) was removed)
 av>=11,<19
 python-multipart>=0.0.20
+edge-tts>=7.0
