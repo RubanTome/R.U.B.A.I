@@ -49,8 +49,21 @@ PROMPTS = {
     "de": "Hallo R.U.B.A.I, kannst du mir helfen? Vielen Dank.",
 }
 
+# Beam search tries several candidate sentences: a little more accurate,
+# but on a CPU it is about twice as slow as greedy decoding (beam size 1).
+GPU_BEAM_SIZE = 5
+CPU_BEAM_SIZE = 1
+
+
 # Segments Whisper itself rates as probably not speech are dropped.
 NO_SPEECH_THRESHOLD = 0.6
+
+
+def _int_or_none(value: str) -> int | None:
+    try:
+        return max(1, int(value))
+    except ValueError:
+        return None
 
 
 class TranscriptionError(Exception):
@@ -64,6 +77,7 @@ class Transcriber:
         language: str | None = None,
         model_factory: Any = None,
         decoder: Any = None,
+        beam_size: int | None = None,
     ):
         self.model_size = model_size or settings.whisper_model or default_model_size()
         self.initial_prompt = settings.whisper_prompt or PROMPTS.get(
@@ -73,8 +87,13 @@ class Transcriber:
         self.language = (language or settings.language).split("-")[0].lower() or None
         self._model_factory = model_factory
         self._decoder = decoder
+        self._beam_size = beam_size or _int_or_none(settings.whisper_beam_size)
+        self._on_gpu = False
         self._model: Any = None
         self._lock = threading.Lock()
+        # One transcription at a time: live (partial) requests never queue up
+        # behind each other or slow down the final one.
+        self._busy = threading.Lock()
 
     # ------------------------------------------------------------- model
     def _load(self) -> Any:
@@ -91,7 +110,8 @@ class Transcriber:
                 )
                 # Like OpenJarvis: float16 on an NVIDIA GPU (fast and precise),
                 # int8 on a CPU (low memory), using the CPU cores available.
-                if has_cuda_gpu():
+                self._on_gpu = has_cuda_gpu()
+                if self._on_gpu:
                     options = {"device": "cuda", "compute_type": "float16"}
                 else:
                     cores = os.cpu_count() or 4
@@ -104,12 +124,31 @@ class Transcriber:
                 log.info("Whisper model %r ready.", self.model_size)
             return self._model
 
+    @property
+    def beam_size(self) -> int:
+        if self._beam_size:
+            return self._beam_size
+        return GPU_BEAM_SIZE if self._on_gpu else CPU_BEAM_SIZE
+
+    def warm_up(self) -> None:
+        """Run one tiny transcription so the first real one is not slower."""
+        import numpy
+
+        model = self._load()
+        segments, _info = model.transcribe(
+            numpy.zeros(16000, dtype=numpy.float32),
+            language=self.language,
+            beam_size=1,
+            vad_filter=False,
+        )
+        list(segments)
+
     def preload_in_background(self) -> None:
-        """Load (and download if needed) the model without blocking startup."""
+        """Load (download if needed) and warm up the model without blocking startup."""
 
         def run() -> None:
             try:
-                self._load()
+                self.warm_up()
             except Exception:  # noqa: BLE001 - reported again on first use
                 log.exception("Could not load the Whisper model")
 
@@ -120,7 +159,24 @@ class Transcriber:
         return self._model is not None
 
     # -------------------------------------------------------- transcribe
-    def transcribe(self, audio: bytes) -> str:
+    def transcribe(self, audio: bytes, partial: bool = False) -> str | None:
+        """Turn a recording into text.
+
+        partial=True is for the live preview while the user is still talking:
+        it returns None (skipped) instead of waiting when Whisper is busy or
+        not loaded yet.
+        """
+        if partial:
+            if not self.ready or not self._busy.acquire(blocking=False):
+                return None
+        else:
+            self._busy.acquire()
+        try:
+            return self._transcribe(audio)
+        finally:
+            self._busy.release()
+
+    def _transcribe(self, audio: bytes) -> str:
         if not audio:
             raise TranscriptionError("No audio received.")
         if len(audio) > MAX_AUDIO_BYTES:
@@ -143,7 +199,9 @@ class Transcriber:
             # Forcing the language (from RUBAI_LANGUAGE) avoids wrong guesses
             # on short sentences.
             language=self.language,
-            beam_size=5,
+            beam_size=self.beam_size,
+            # Timestamps are not needed: fewer tokens to generate.
+            without_timestamps=True,
             # Each question is short and independent: don't let the model
             # loop on its own previous text.
             condition_on_previous_text=False,

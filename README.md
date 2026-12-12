@@ -71,6 +71,15 @@ About Whisper:
   With a GPU, R.U.B.A.I does the same automatically (`turbo` in float16). On a
   CPU, `small` is the best trade-off; `RUBAI_WHISPER_MODEL=turbo` works too but
   takes several seconds per sentence.
+- On a CPU, R.U.B.A.I makes Whisper as fast as possible: the model is loaded
+  and warmed up when the server starts, it decodes greedily (beam size 1,
+  about twice as fast as beam size 5) and skips timestamps and silences.
+  `RUBAI_WHISPER_BEAM_SIZE=5` trades some speed for a little more accuracy.
+- While you talk, the words appear live: the audio recorded so far is sent to
+  Whisper about every 0.7 s. Previews are skipped when Whisper is busy, so they
+  never delay the final text.
+- For the fastest and most accurate recognition, open R.U.B.A.I in Edge or
+  Chrome: their own recognition is instant and words appear live.
 - R.U.B.A.I gives Whisper a short example sentence so it knows the assistant's
   name and punctuates properly. Add your own words (names, projects) with
   `RUBAI_WHISPER_PROMPT`.

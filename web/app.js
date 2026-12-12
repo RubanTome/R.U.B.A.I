@@ -296,6 +296,7 @@
     chunks = [];
     recorder.ondataavailable = (e) => e.data && e.data.size && chunks.push(e.data);
     recorder.onstop = () => {
+      stopLivePreview();
       const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
       const tooShort = performance.now() - recordStart < 300;
       if (tooShort || blob.size === 0) {
@@ -305,20 +306,63 @@
       transcribeAndSend(blob);
     };
     recordStart = performance.now();
-    recorder.start();
+    // Small slices: the audio recorded so far can be sent for the live preview.
+    recorder.start(250);
+    startLivePreview();
+  }
+
+  // Live preview: while you talk, the audio recorded so far is sent to Whisper
+  // regularly and the text appears as it comes (like the browser recognition).
+  // The server skips a preview when Whisper is busy, so it never slows down
+  // the final transcription.
+  const PREVIEW_EVERY_MS = 700;
+  let previewTimer = null;
+  let previewBusy = false;
+  let previewSession = 0;
+
+  function startLivePreview() {
+    stopLivePreview();
+    const session = ++previewSession;
+    liveEl.textContent = "";
+    previewTimer = setInterval(async () => {
+      if (previewBusy || !chunks.length || !recorder || recorder.state !== "recording") return;
+      previewBusy = true;
+      try {
+        const form = new FormData();
+        form.append("audio", new Blob(chunks, { type: recorder.mimeType || "audio/webm" }), "partial.webm");
+        form.append("partial", "true");
+        const res = await fetch("/api/transcribe", { method: "POST", body: form });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && !data.skipped && data.text && session === previewSession) {
+          liveEl.textContent = data.text;
+        }
+      } catch (err) {
+        // A failed preview is not a problem: the final transcription follows.
+      } finally {
+        previewBusy = false;
+      }
+    }, PREVIEW_EVERY_MS);
+  }
+
+  function stopLivePreview() {
+    clearInterval(previewTimer);
+    previewTimer = null;
   }
 
   async function transcribeAndSend(blob) {
+    // previewSession changes so a late preview cannot overwrite the result.
+    previewSession++;
     setState("transcribing");
-    liveEl.textContent = "";
     try {
       const form = new FormData();
       form.append("audio", blob, "recording.webm");
       const res = await fetch("/api/transcribe", { method: "POST", body: form });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `Transcription error (${res.status})`);
+      liveEl.textContent = "";
       send(data.text || "");
     } catch (err) {
+      liveEl.textContent = "";
       addMessage("error", err.message);
       setState("idle");
     }

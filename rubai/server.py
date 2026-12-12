@@ -1,7 +1,8 @@
 """R.U.B.A.I web server (FastAPI).
 
 - GET  /            -> the user interface (web/ folder)
-- POST /api/transcribe -> audio recording -> text (local Whisper)
+- POST /api/transcribe -> audio recording -> text (local Whisper);
+                        partial=true while the user is still talking
 - POST /api/chat    -> send text to Claude, return its answer
 - POST /api/speak   -> text -> MP3 spoken by a neural voice
 - POST /api/reset   -> clear the conversation
@@ -14,7 +15,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -41,6 +42,8 @@ class ChatResponse(BaseModel):
 
 class TranscribeResponse(BaseModel):
     text: str
+    # True when a partial request was skipped because Whisper was busy.
+    skipped: bool = False
 
 
 class SpeakRequest(BaseModel):
@@ -97,11 +100,17 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
         )
 
     @app.post("/api/transcribe", response_model=TranscribeResponse)
-    def transcribe(audio: UploadFile = File(...)) -> TranscribeResponse:  # noqa: B008
+    def transcribe(
+        audio: UploadFile = File(...),  # noqa: B008
+        partial: bool = Form(False),  # noqa: B008
+    ) -> TranscribeResponse:
+        # partial=true: the user is still talking, the text is shown live.
         try:
-            text = app.state.transcriber.transcribe(audio.file.read())
+            text = app.state.transcriber.transcribe(audio.file.read(), partial=partial)
         except TranscriptionError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
+        if text is None:
+            return TranscribeResponse(text="", skipped=True)
         return TranscribeResponse(text=text)
 
     @app.post("/api/speak")
