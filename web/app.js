@@ -1,7 +1,10 @@
 // R.U.B.A.I: user interface logic.
 //
 // Loop: hold Space (or press Enter / click the reactor)
-//   -> the browser transcribes your voice (Web Speech API)
+//   -> your voice is turned into text, either
+//        * "local" (default): the browser records the mic and the server
+//          transcribes it with Whisper (works in every browser), or
+//        * "browser": the browser's own Web Speech API (Chrome / Edge only)
 //   -> the text is sent to the server, which asks Claude
 //   -> the answer is shown and read aloud (browser speech synthesis).
 
@@ -23,9 +26,11 @@
   // Language for speech recognition and the voice; the server sends the
   // configured value (RUBAI_LANGUAGE) on startup.
   let language = "fr-FR";
+  // "local" (Whisper on the server) or "browser" (Web Speech API).
+  let sttMode = "local";
 
   // --------------------------------------------------------------- state
-  let state = "idle"; // idle | listening | thinking | speaking
+  let state = "idle"; // idle | listening | transcribing | thinking | speaking
 
   function setState(next, message) {
     state = next;
@@ -33,6 +38,7 @@
     const labels = {
       idle: IDLE_HINT,
       listening: "Listening… (release Space or press Enter to send)",
+      transcribing: "Transcribing…",
       thinking: "Thinking…",
       speaking: "Speaking… (Esc to stop)",
     };
@@ -83,7 +89,8 @@
     }
     speechSynthesis.cancel();
     // Split into sentences: Chrome sometimes cuts off long texts.
-    const sentences = text.match(/[^.!?…]+[.!?…]*\s*/g) || [text];
+    // Split after . ! ? … followed by a space, so "1.5" or "10:47" stay whole.
+    const sentences = text.split(/(?<=[.!?…])\s+/).filter((t) => t.trim());
     sentences.forEach((sentence, i) => {
       const u = new SpeechSynthesisUtterance(sentence.trim());
       u.lang = language;
@@ -116,6 +123,7 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `Server error (${res.status})`);
       addMessage("assistant", data.reply);
+      if (data.model) $("model").textContent = data.model;
       speak(data.reply);
     } catch (err) {
       addMessage("error", err.message);
@@ -123,19 +131,88 @@
     }
   }
 
-  // ------------------------------------------ speech recognition (mic)
+  // ------------------------------- mode 1: local recording + Whisper
+  let mediaStream = null;
+  let recorder = null;
+  let chunks = [];
+  let recordStart = 0;
+
+  function pickMimeType() {
+    const types = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm", "audio/mp4"];
+    return types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+  }
+
+  async function startRecording() {
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+      showBanner(
+        "Microphone recording is not available. Open R.U.B.A.I on <b>localhost</b> or over <b>HTTPS</b> " +
+          "in a recent browser."
+      );
+      setState("idle");
+      return;
+    }
+    try {
+      // The mic stream stays open between questions: no new prompt each time.
+      if (!mediaStream) {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true },
+        });
+      }
+    } catch (err) {
+      wantListening = false;
+      showBanner(
+        "Microphone access denied. Allow the microphone for this site (icon left of the address bar). " +
+          "Note: the microphone only works on <b>localhost</b> or over <b>HTTPS</b>."
+      );
+      setState("idle");
+      return;
+    }
+    if (!wantListening) {
+      // Space was released while the browser was asking for permission.
+      setState("idle");
+      return;
+    }
+    const mimeType = pickMimeType();
+    recorder = new MediaRecorder(mediaStream, mimeType ? { mimeType } : undefined);
+    chunks = [];
+    recorder.ondataavailable = (e) => e.data && e.data.size && chunks.push(e.data);
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+      const tooShort = performance.now() - recordStart < 300;
+      if (tooShort || blob.size === 0) {
+        setState("idle", "Too short, hold Space while you talk. " + IDLE_HINT);
+        return;
+      }
+      transcribeAndSend(blob);
+    };
+    recordStart = performance.now();
+    recorder.start();
+  }
+
+  async function transcribeAndSend(blob) {
+    setState("transcribing");
+    liveEl.textContent = "";
+    try {
+      const form = new FormData();
+      form.append("audio", blob, "recording.webm");
+      const res = await fetch("/api/transcribe", { method: "POST", body: form });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `Transcription error (${res.status})`);
+      send(data.text || "");
+    } catch (err) {
+      addMessage("error", err.message);
+      setState("idle");
+    }
+  }
+
+  // ------------------------------- mode 2: browser Web Speech API
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let recognition = null;
   let wantListening = false; // does the user still want to talk?
   let finalText = "";
   let interimText = "";
 
-  if (!SpeechRecognition) {
-    showBanner(
-      "Your browser does not support speech recognition. Use <b>Chrome</b> or <b>Edge</b>, " +
-        "or type your question below."
-    );
-  } else {
+  function setupRecognition() {
     recognition = new SpeechRecognition();
     recognition.lang = language;
     recognition.continuous = true;
@@ -154,13 +231,15 @@
     recognition.onerror = (event) => {
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         wantListening = false;
-        showBanner(
-          "Microphone access denied. Allow the microphone for this site (icon left of the address bar). " +
-            "Note: the microphone only works on <b>localhost</b> or over <b>HTTPS</b>."
-        );
+        showBanner("Microphone access denied. Allow the microphone for this site.");
       } else if (event.error === "network") {
+        // Brave and some browsers block the speech service: switch to Whisper.
         wantListening = false;
-        showBanner("Speech recognition needs an Internet connection (it uses your browser's speech service).");
+        sttMode = "local";
+        showBanner(
+          "This browser blocks its speech service, so R.U.B.A.I switched to local transcription " +
+            "(Whisper). Try again."
+        );
       }
       // "no-speech" and "aborted" are harmless: onend handles them.
     };
@@ -179,26 +258,35 @@
     };
   }
 
+  // ------------------------------------------------ start / stop talking
   function startListening() {
-    if (!recognition || state === "listening" || state === "thinking") return;
+    if (state !== "idle" && state !== "speaking") return;
     stopSpeaking(); // talking to R.U.B.A.I interrupts its voice
-    finalText = "";
-    interimText = "";
-    liveEl.textContent = "";
     wantListening = true;
-    recognition.lang = language;
     setState("listening");
-    try {
-      recognition.start();
-    } catch (_) {
-      /* already started */
+    if (sttMode === "browser" && recognition) {
+      finalText = "";
+      interimText = "";
+      liveEl.textContent = "";
+      recognition.lang = language;
+      try {
+        recognition.start();
+      } catch (_) {
+        /* already started */
+      }
+    } else {
+      startRecording();
     }
   }
 
   function stopListening() {
-    if (!recognition || state !== "listening") return;
+    if (state !== "listening") return;
     wantListening = false;
-    recognition.stop(); // triggers onend -> send
+    if (sttMode === "browser" && recognition) {
+      recognition.stop(); // triggers onend -> send
+    } else if (recorder && recorder.state === "recording") {
+      recorder.stop(); // triggers onstop -> transcribe -> send
+    }
   }
 
   function toggleListening() {
@@ -243,7 +331,7 @@
     const text = textInput.value;
     textInput.value = "";
     textInput.blur();
-    if (state !== "thinking") send(text);
+    if (state === "idle" || state === "speaking") send(text);
   });
 
   $("reset-btn").addEventListener("click", async () => {
@@ -260,6 +348,13 @@
       if (h.language) {
         language = h.language;
         pickVoice();
+      }
+      if (h.model) $("model").textContent = h.model;
+      if (h.stt === "browser" && SpeechRecognition) {
+        sttMode = "browser";
+        setupRecognition();
+      } else {
+        sttMode = "local";
       }
       if (!h.ready && h.setup_hint) {
         showBanner(h.setup_hint);

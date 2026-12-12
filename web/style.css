@@ -36,6 +36,9 @@ h1 {
   text-shadow: 0 0 12px rgba(56, 214, 255, 0.6);
 }
 
+.brand { display: flex; align-items: baseline; gap: 14px; }
+.model { color: var(--muted); font-size: 0.8rem; letter-spacing: 0.05em; }
+
 .header-actions { display: flex; gap: 16px; align-items: center; }
 .toggle { color: var(--muted); font-size: 0.9rem; cursor: pointer; }
 
@@ -107,8 +110,8 @@ main {
 
 .core[data-state="listening"] { --c: var(--red); }
 .core[data-state="listening"] .r1 { animation: pulse 1s ease-in-out infinite; }
-.core[data-state="thinking"] { --c: var(--violet); }
-.core[data-state="thinking"] .r2 { animation-duration: 1.5s; }
+.core[data-state="thinking"], .core[data-state="transcribing"] { --c: var(--violet); }
+.core[data-state="thinking"] .r2, .core[data-state="transcribing"] .r2 { animation-duration: 1.5s; }
 .core[data-state="speaking"] { --c: var(--amber); }
 .core[data-state="speaking"] .r3 { animation: pulse 0.6s ease-in-out infinite alternate; }
 
