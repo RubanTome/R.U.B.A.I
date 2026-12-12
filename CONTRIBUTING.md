@@ -1,130 +1,133 @@
-# Contribuer à R.U.B.A.I
+# Contributing to R.U.B.A.I
 
-Merci de vouloir faire avancer R.U.B.A.I ! Ce guide explique comment proposer une modification, du fork jusqu'au merge. Les contributions en anglais sont aussi les bienvenues (*English contributions are welcome too*).
+Thanks for helping move R.U.B.A.I forward! This guide explains how to propose a change, from fork to merge.
 
-## Sommaire
+## Table of contents
 
-- [Avant de commencer](#avant-de-commencer)
-- [Le workflow en bref](#le-workflow-en-bref)
-- [Nommer ses branches](#nommer-ses-branches)
-- [Écrire ses commits (Conventional Commits)](#écrire-ses-commits-conventional-commits)
-- [Ouvrir une Pull Request](#ouvrir-une-pull-request)
-- [Versions et releases](#versions-et-releases)
-- [Signaler un bug ou proposer une idée](#signaler-un-bug-ou-proposer-une-idée)
+- [Before you start](#before-you-start)
+- [Workflow at a glance](#workflow-at-a-glance)
+- [Branch naming](#branch-naming)
+- [Commit messages (Conventional Commits)](#commit-messages-conventional-commits)
+- [Opening a pull request](#opening-a-pull-request)
+- [Versions and releases](#versions-and-releases)
+- [Reporting bugs and suggesting ideas](#reporting-bugs-and-suggesting-ideas)
 
-## Avant de commencer
+## Before you start
 
-- Lis le [Code de conduite](CODE_OF_CONDUCT.md) : il s'applique à tous les échanges du projet.
-- Pour un changement important (nouvelle fonctionnalité, refonte), **ouvre d'abord une issue** pour en discuter. Ça évite de coder quelque chose qui ne sera pas accepté.
-- Une faille de sécurité ne se signale **jamais** dans une issue publique : voir [SECURITY.md](SECURITY.md).
-- Ne committe jamais de clé d'API, de token ou de fichier `.env`. Utilise `.env.example` pour documenter les variables attendues.
+- Read the [Code of Conduct](CODE_OF_CONDUCT.md): it applies to every interaction in the project.
+- Everything in the repository (code, comments, docs, commits, issues, PRs) is written in **English**, so anyone can follow along.
+- For a significant change (new feature, large refactor), **open an issue first** to discuss it. This avoids building something that won't be merged.
+- Never report a security vulnerability in a public issue: see [SECURITY.md](SECURITY.md).
+- Never commit API keys, tokens or `.env` files. Use `.env.example` to document the expected variables.
 
-## Le workflow en bref
+## Workflow at a glance
 
-`main` est toujours stable : on n'y pousse jamais directement. Tout passe par une branche et une Pull Request.
+`main` is always stable: nobody pushes to it directly. Every change goes through a branch and a pull request.
 
 ```bash
-# 1. Fork le repo sur GitHub (contributeurs externes), puis clone ton fork
-git clone https://github.com/<ton-pseudo>/R.U.B.A.I.git
+# 1. Fork the repo on GitHub (external contributors), then clone your fork
+git clone https://github.com/<your-username>/R.U.B.A.I.git
 cd R.U.B.A.I
 git remote add upstream https://github.com/RubanTome/R.U.B.A.I.git
 
-# 2. Pars d'un main à jour et crée une branche par fonctionnalité
+# 2. Start from an up-to-date main and create one branch per feature
 git switch main
 git pull upstream main
-git switch -c feat/reconnaissance-vocale
+git switch -c feature/transcription
 
-# 3. Un commit par modification logique
-git add <fichiers>
-git commit -m "feat(voix): ajoute la détection du mot d'activation"
+# 3. One commit per logical change
+git add <files>
+git commit -m "feat(voice): add speech-to-text transcription"
 
-# 4. Pousse ta branche et ouvre une Pull Request vers main
-git push -u origin feat/reconnaissance-vocale
+# 4. Push your branch and open a pull request against main
+git push -u origin feature/transcription
 ```
 
-Le mainteneur (ou toi, si tu as les droits) relit la PR. Quand la CI est verte et la PR approuvée, elle est fusionnée dans `main`.
+The maintainer reviews the PR. Once CI is green and the PR is approved, it is merged into `main`.
 
-## Nommer ses branches
+## Branch naming
 
-Format : `<type>/<description-courte-en-kebab-case>`
+Format: `<type>/<short-description-in-kebab-case>`. The name must say what the branch does, so anyone can understand it from the branch list alone.
 
-| Préfixe     | Usage                                   | Exemple                        |
-|-------------|-----------------------------------------|--------------------------------|
-| `feat/`     | Nouvelle fonctionnalité                 | `feat/integration-notion`      |
-| `fix/`      | Correction de bug                       | `fix/micro-coupe-au-demarrage` |
-| `docs/`     | Documentation uniquement                | `docs/guide-installation`      |
-| `refactor/` | Restructuration sans changer le comportement | `refactor/module-webcam`  |
-| `test/`     | Ajout ou correction de tests            | `test/parseur-mails`           |
-| `chore/`    | Outillage, dépendances, CI              | `chore/maj-dependances`        |
+| Prefix      | Use for                                   | Example                     |
+|-------------|-------------------------------------------|-----------------------------|
+| `feature/`  | A new feature                             | `feature/transcription`     |
+| `fix/`      | A bug fix                                 | `fix/microphone-cutoff`     |
+| `docs/`     | Documentation only                        | `docs/installation-guide`   |
+| `refactor/` | Restructuring without behavior change     | `refactor/webcam-module`    |
+| `test/`     | Adding or fixing tests                    | `test/email-parser`         |
+| `chore/`    | Tooling, dependencies, CI                 | `chore/repo-tooling`        |
 
-## Écrire ses commits (Conventional Commits)
+Avoid generic or tool-generated names such as `patch-1`, `dev`, `my-branch` or `claude/...`.
 
-Le projet suit la convention [Conventional Commits](https://www.conventionalcommits.org/fr/v1.0.0/). C'est elle qui permet de **calculer automatiquement le numéro de version** et de générer le [CHANGELOG](CHANGELOG.md).
+## Commit messages (Conventional Commits)
 
-```
-<type>(<portée optionnelle>): <description à l'impératif>
-
-[corps optionnel : le pourquoi du changement]
-
-[pied optionnel : BREAKING CHANGE: ..., Closes #12]
-```
-
-| Type       | Quand l'utiliser                              | Effet sur la version |
-|------------|-----------------------------------------------|----------------------|
-| `feat`     | Nouvelle fonctionnalité                       | version mineure (`0.1.0` → `0.2.0`) |
-| `fix`      | Correction de bug                             | correctif (`0.1.0` → `0.1.1`)       |
-| `perf`     | Amélioration de performance                   | correctif            |
-| `docs`     | Documentation                                 | aucun                |
-| `style`    | Formatage, sans changement de logique         | aucun                |
-| `refactor` | Restructuration du code                       | aucun                |
-| `test`     | Tests                                         | aucun                |
-| `build`    | Système de build, dépendances                 | aucun                |
-| `ci`       | Workflows GitHub Actions                      | aucun                |
-| `chore`    | Maintenance diverse                           | aucun                |
-| `revert`   | Annulation d'un commit précédent              | correctif            |
-
-Un changement **incompatible** (qui casse l'existant) se signale avec un `!` après le type ou un pied `BREAKING CHANGE:` :
+The project follows [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). This is what lets the **version number be computed automatically** and the [CHANGELOG](CHANGELOG.md) be generated.
 
 ```
-feat(api)!: remplace la config YAML par un fichier TOML
+<type>(<optional scope>): <description in the imperative mood>
 
-BREAKING CHANGE: le fichier config.yaml n'est plus lu.
+[optional body: why the change was made]
+
+[optional footer: BREAKING CHANGE: ..., Closes #12]
 ```
 
-Exemples de bons commits :
+| Type       | When to use it                           | Effect on version |
+|------------|------------------------------------------|-------------------|
+| `feat`     | A new feature                            | minor (`0.1.0` → `0.2.0`) |
+| `fix`      | A bug fix                                | patch (`0.1.0` → `0.1.1`) |
+| `perf`     | A performance improvement                | patch             |
+| `docs`     | Documentation                            | none              |
+| `style`    | Formatting, no logic change              | none              |
+| `refactor` | Code restructuring                       | none              |
+| `test`     | Tests                                    | none              |
+| `build`    | Build system, dependencies               | none              |
+| `ci`       | GitHub Actions workflows                 | none              |
+| `chore`    | Other maintenance                        | none              |
+| `revert`   | Reverting a previous commit              | patch             |
+
+A **breaking** change is marked with `!` after the type or a `BREAKING CHANGE:` footer:
 
 ```
-feat(mails): résume les mails non lus du jour
-fix(webcam): corrige le crash quand aucune caméra n'est branchée
-docs: ajoute la section installation au README
+feat(config)!: replace the YAML config with a TOML file
+
+BREAKING CHANGE: config.yaml is no longer read.
 ```
 
-Règles simples : un commit = une modification logique, description courte (moins de 72 caractères), en minuscules, sans point final.
+Examples of good commits:
 
-## Ouvrir une Pull Request
+```
+feat(email): summarize today's unread emails
+fix(webcam): fix crash when no camera is plugged in
+docs: add installation section to the README
+```
 
-1. **Le titre de la PR doit lui aussi suivre Conventional Commits** (ex. `feat(voix): ajoute le mot d'activation`). Un check automatique le vérifie, car c'est ce titre qui devient le message du commit dans `main`.
-2. Remplis le modèle de PR : quoi, pourquoi, comment tester.
-3. Lie l'issue concernée avec `Closes #numéro`.
-4. Vérifie que la CI passe (lint + tests). Lance-les en local avant de pousser si possible.
-5. Garde la PR petite et centrée sur un seul sujet : elle sera relue plus vite.
-6. Réponds aux commentaires de relecture en ajoutant des commits sur la même branche.
+Simple rules: one commit = one logical change, short description (under 72 characters), lowercase, no trailing period.
 
-Les PR sont fusionnées en **« Squash and merge »** : tous les commits de la branche deviennent un seul commit propre dans `main`, avec le titre de la PR comme message. L'historique détaillé reste visible dans la PR.
+## Opening a pull request
 
-## Versions et releases
+1. **The PR title must also follow Conventional Commits** (e.g. `feat(voice): add wake word detection`). An automated check enforces it, because the title becomes the commit message on `main`.
+2. Fill in the PR template: what, why, how to test.
+3. Link the related issue with `Closes #number`.
+4. Make sure CI passes (lint + tests). Run them locally before pushing if you can: `ruff check .` and `pytest`.
+5. Keep the PR small and focused on one topic: it will be reviewed faster.
+6. Address review comments by pushing new commits to the same branch.
 
-Le projet suit le [versionnage sémantique (SemVer)](https://semver.org/lang/fr/) : `MAJEUR.MINEUR.CORRECTIF`.
+PRs are merged with **Squash and merge**: all commits of the branch become a single clean commit on `main`, with the PR title as its message. The detailed history stays visible in the PR.
 
-- **CORRECTIF** (`0.1.0` → `0.1.1`) : corrections de bugs, rien ne casse.
-- **MINEUR** (`0.1.0` → `0.2.0`) : nouvelles fonctionnalités compatibles.
-- **MAJEUR** (`1.0.0` → `2.0.0`) : changement incompatible.
-- Tant que la version est en `0.x`, le projet est en développement actif ; `1.0.0` marquera la première version stable.
+## Versions and releases
 
-Les contributeurs **n'ont rien à faire à la main** : à chaque merge dans `main`, l'outil [release-please](https://github.com/googleapis/release-please) tient à jour une PR « chore(main): release x.y.z » qui contient le CHANGELOG et la nouvelle version. Quand le mainteneur fusionne cette PR, le tag Git et la release GitHub sont créés automatiquement.
+The project follows [Semantic Versioning (SemVer)](https://semver.org/): `MAJOR.MINOR.PATCH`.
 
-## Signaler un bug ou proposer une idée
+- **PATCH** (`0.1.0` → `0.1.1`): bug fixes, nothing breaks.
+- **MINOR** (`0.1.0` → `0.2.0`): new backward-compatible features.
+- **MAJOR** (`1.0.0` → `2.0.0`): breaking changes.
+- While the version is `0.x`, the project is in active development; `1.0.0` will mark the first stable release.
 
-Utilise les modèles disponibles dans l'onglet [Issues](https://github.com/RubanTome/R.U.B.A.I/issues/new/choose). Plus le rapport est précis (étapes pour reproduire, OS, logs), plus il sera traité vite.
+Contributors **have nothing to do by hand**: after every merge into `main`, [release-please](https://github.com/googleapis/release-please) keeps a "chore: release x.y.z" PR up to date with the CHANGELOG and the next version. When the maintainer merges that PR, the Git tag and the GitHub release are created automatically.
 
-Merci pour ta contribution !
+## Reporting bugs and suggesting ideas
+
+Use the templates in the [Issues](https://github.com/RubanTome/R.U.B.A.I/issues/new/choose) tab. The more precise the report (steps to reproduce, OS, logs), the faster it gets handled.
+
+Thanks for contributing!
