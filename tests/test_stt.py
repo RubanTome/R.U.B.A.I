@@ -47,7 +47,7 @@ def test_transcribe_joins_segments_and_uses_the_language():
     assert created[0].size == "tiny"
     assert created[0].calls[0]["language"] == "fr"
     assert created[0].calls[0]["vad_filter"] is True
-    assert created[0].calls[0]["beam_size"] == 5
+    assert created[0].calls[0]["without_timestamps"] is True
     assert created[0].calls[0]["condition_on_previous_text"] is False
     assert "R.U.B.A.I" in created[0].calls[0]["initial_prompt"]
 
@@ -143,3 +143,38 @@ def test_cpu_options(monkeypatch):
     t.transcribe(b"a")
     assert created[0].kwargs["device"] == "cpu"
     assert created[0].kwargs["compute_type"] == "int8"
+
+
+def test_beam_size_is_fast_on_cpu_and_precise_on_gpu(monkeypatch):
+    from rubai import stt
+
+    monkeypatch.setattr(stt, "has_cuda_gpu", lambda: False)
+    t, created = make()
+    t.transcribe(b"a")
+    assert created[0].calls[0]["beam_size"] == 1
+
+    monkeypatch.setattr(stt, "has_cuda_gpu", lambda: True)
+    t, created = make()
+    t.transcribe(b"a")
+    assert created[0].calls[0]["beam_size"] == 5
+
+
+def test_beam_size_can_be_chosen(monkeypatch):
+    from rubai import stt
+
+    monkeypatch.setattr(stt, "has_cuda_gpu", lambda: False)
+    t, created = make(beam_size=3)
+    t.transcribe(b"a")
+    assert created[0].calls[0]["beam_size"] == 3
+    assert stt._int_or_none("") is None
+    assert stt._int_or_none("abc") is None
+    assert stt._int_or_none("0") == 1
+
+
+def test_warm_up_loads_and_runs_the_model_once():
+    t, created = make()
+    t.warm_up()
+    assert t.ready
+    assert len(created) == 1
+    assert len(created[0].calls) == 1
+    assert created[0].calls[0]["vad_filter"] is False

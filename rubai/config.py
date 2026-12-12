@@ -25,6 +25,9 @@ class Settings:
     # Whisper model: tiny, base, small, medium, large-v3, turbo...
     # Empty = "turbo" with an NVIDIA GPU, "small" on a CPU.
     whisper_model: str = os.getenv("RUBAI_WHISPER_MODEL", "").strip()
+    # Whisper beam size: 1 = fastest, 5 = a bit more accurate.
+    # Empty = 5 with an NVIDIA GPU, 1 on a CPU (about twice as fast).
+    whisper_beam_size: str = os.getenv("RUBAI_WHISPER_BEAM_SIZE", "").strip()
     # Optional hint sentence for Whisper (names and words you use often).
     whisper_prompt: str = os.getenv("RUBAI_WHISPER_PROMPT", "").strip()
     # Default voice that reads answers: a neural voice id such as
