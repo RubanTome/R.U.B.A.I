@@ -59,7 +59,8 @@
   ],
   "packages": {
     ".": {
-      "package-name": "rubai"
+      "package-name": "rubai",
+      "initial-version": "0.1.0"
     }
   }
 }
