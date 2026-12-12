@@ -1,0 +1,39 @@
+name: Titre de PR
+
+# Vérifie que le titre de la PR suit Conventional Commits.
+# C'est ce titre qui devient le message du commit dans main (Squash and merge)
+# et qui permet à release-please de calculer la prochaine version.
+
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional-title:
+    name: Conventional Commits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            perf
+            docs
+            style
+            refactor
+            test
+            build
+            ci
+            chore
+            revert
+          requireScope: false
+          subjectPattern: ^(?![A-Z]).+$
+          subjectPatternError: |
+            La description « {subject} » du titre de la PR doit commencer par une minuscule.
+            Exemple : « feat(voix): ajoute le mot d'activation ».
