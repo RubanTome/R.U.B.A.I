@@ -291,9 +291,13 @@ class ClaudeCodeBrain:
             "low",
         ]
         off = disabled_connectors()
-        if off:
-            # Unused connectors are not loaded: no instructions, no tools.
-            args += ["--settings", json.dumps(connector_settings(off))]
+        # Unused connectors are not loaded (no instructions, no tools), and
+        # thinking stays off even if "always think" is on in your settings.
+        extra_settings = {
+            **connector_settings(off),
+            "alwaysThinkingEnabled": self.thinking,
+        }
+        args += ["--settings", json.dumps(extra_settings)]
         hidden = hidden_tools() + connector_tools(off)
         if hidden:
             # Hidden tools are not even listed by name in the context.
@@ -308,6 +312,7 @@ class ClaudeCodeBrain:
         if not self.thinking:
             # No extended thinking: fewer output tokens, faster answers.
             env["CLAUDE_CODE_DISABLE_THINKING"] = "1"
+            env["MAX_THINKING_TOKENS"] = "0"
         meter = UsageMeter()
         result: dict[str, Any] = {}
         other_output: list[str] = []

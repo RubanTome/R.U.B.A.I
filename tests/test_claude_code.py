@@ -306,6 +306,11 @@ def test_thinking_is_off_unless_asked(tmp_path):
     brain, runner = make(tmp_path, ok("One"), ok("Two"))
     brain.ask("Hi")
     assert runner.calls[0].env["CLAUDE_CODE_DISABLE_THINKING"] == "1"
+    assert runner.calls[0].env["MAX_THINKING_TOKENS"] == "0"
+    args = runner.calls[0].args
+    assert (
+        json.loads(args[args.index("--settings") + 1])["alwaysThinkingEnabled"] is False
+    )
     brain.thinking = True
     brain.ask("Hi")
     assert "CLAUDE_CODE_DISABLE_THINKING" not in runner.calls[1].env
