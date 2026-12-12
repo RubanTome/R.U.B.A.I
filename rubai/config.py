@@ -101,6 +101,14 @@ class Settings:
         ).strip()
 
     @property
+    def notion_token(self) -> str:
+        # Secret of a Notion internal integration, for the Brain view
+        # (see docs/BRAIN.md). Read when needed, never logged.
+        return (
+            os.getenv("RUBAI_NOTION_TOKEN") or os.getenv("NOTION_TOKEN") or ""
+        ).strip()
+
+    @property
     def home(self) -> Path:
         """R.U.B.A.I's work folder: Claude Code's session, confirmations, choices."""
         return Path(os.getenv("RUBAI_HOME") or Path.home() / ".rubai")
