@@ -3,67 +3,183 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
   <title>R.U.B.A.I</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <h1>R.U.B.A.I</h1>
-      <span id="model" class="model" title="Claude model that answers"></span>
+  <!-- Top bar: conversations on the left, current mode in the middle, settings on the right -->
+  <header class="bar">
+    <div class="bar-side">
+      <button id="open-library" class="icon-btn" aria-controls="library" aria-expanded="false" title="Conversations">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        <span class="sr-only">Conversations</span>
+      </button>
+      <span class="wordmark" aria-label="RUBAI">R.U.B.A.I</span>
     </div>
-    <div class="header-actions">
-      <label class="setting" title="Claude model that answers">
-        Model
-        <select id="model-select"><option value="">Default</option></select>
+
+    <button id="mode-chip" class="mode-chip" data-mode="ephemeral" title="Nothing is saved. Open the conversations to save one.">
+      <span class="mode-dot" aria-hidden="true"></span>
+      <span id="mode-label">Off the record</span>
+    </button>
+
+    <div class="bar-side bar-end">
+      <button id="open-settings" class="icon-btn" aria-controls="settings" aria-expanded="false" title="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+        <span class="sr-only">Settings</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" role="alert" hidden></div>
+
+  <!-- The voice assistant: the whole home page -->
+  <main class="stage">
+    <button id="core" class="orb" data-state="idle" aria-label="Talk to R.U.B.A.I">
+      <span class="orb-halo"></span>
+      <span class="orb-arc"></span>
+      <span class="orb-shell"></span>
+      <span class="orb-core"></span>
+    </button>
+    <p id="status" class="status" aria-live="polite">Hold <kbd>Space</kbd> or press <kbd>Enter</kbd> to talk</p>
+    <p id="live" class="live"></p>
+    <p id="last-reply" class="last-reply" hidden></p>
+  </main>
+
+  <footer class="dock">
+    <form id="text-form" class="ask" autocomplete="off">
+      <input id="text-input" type="text" size="10" placeholder="Type instead, or /new, /off, /clear" maxlength="4000" aria-label="Type a question">
+      <button type="submit" class="icon-btn" title="Send">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+        <span class="sr-only">Send</span>
+      </button>
+    </form>
+    <button id="open-transcript" class="transcript-btn" aria-controls="transcript" aria-expanded="false" title="Show the exchanges (T)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H9l-4 4z"/></svg>
+      <span>Exchanges</span>
+      <b id="exchange-count">0</b>
+    </button>
+  </footer>
+
+  <div id="scrim" class="scrim" hidden></div>
+
+  <!-- Left: saved conversations and folders -->
+  <aside id="library" class="sheet sheet-left" aria-label="Conversations" hidden>
+    <div class="sheet-head">
+      <h2>Conversations</h2>
+      <button class="icon-btn close" data-close title="Close (Esc)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        <span class="sr-only">Close</span>
+      </button>
+    </div>
+
+    <label class="switch">
+      <input type="checkbox" id="saving-toggle">
+      <span class="switch-track" aria-hidden="true"></span>
+      <span class="switch-text">
+        <b>Save conversations</b>
+        <small>Off: you talk, it answers, nothing is kept. On: create conversations and sort them into folders, stored on this computer.</small>
+      </span>
+    </label>
+
+    <div id="library-body" class="library-body" hidden>
+      <button id="go-ephemeral" class="row row-mode">
+        <span class="mode-dot" aria-hidden="true"></span> Off the record
+      </button>
+      <div class="library-actions">
+        <button id="new-conversation" class="pill">New conversation</button>
+        <button id="new-folder" class="pill ghost">New folder</button>
+      </div>
+      <input id="library-search" class="search" type="search" placeholder="Search titles" aria-label="Search conversations">
+      <nav id="tree" class="tree" aria-label="Saved conversations"></nav>
+    </div>
+  </aside>
+
+  <!-- Right: the exchanges of the current mode -->
+  <aside id="transcript" class="sheet sheet-right" aria-label="Exchanges" hidden>
+    <div class="sheet-head">
+      <h2 id="transcript-title">Off the record</h2>
+      <button class="icon-btn close" data-close title="Close (Esc)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        <span class="sr-only">Close</span>
+      </button>
+    </div>
+    <p id="transcript-note" class="note">Shown until you clear it or close the app. Nothing is saved.</p>
+    <section id="log" class="log" aria-live="polite"></section>
+    <div class="sheet-foot">
+      <button id="save-exchange" class="pill" hidden>Save as a conversation</button>
+      <button id="reset-btn" class="pill ghost">Clear</button>
+    </div>
+  </aside>
+
+  <!-- Right: settings -->
+  <aside id="settings" class="sheet sheet-right" aria-label="Settings" hidden>
+    <div class="sheet-head">
+      <h2>Settings</h2>
+      <button class="icon-btn close" data-close title="Close (Esc)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        <span class="sr-only">Close</span>
+      </button>
+    </div>
+
+    <section class="group">
+      <h3>Brain</h3>
+      <label class="field" id="provider-field">
+        <span>Provider</span>
+        <select id="provider-select" disabled></select>
+        <small id="provider-hint"></small>
       </label>
-      <label class="setting" title="How your voice is turned into text">
-        Speech
+      <label class="field">
+        <span>Model</span>
+        <select id="model-select"><option value="">Default</option></select>
+        <small>Answered by <b id="model">…</b></small>
+      </label>
+    </section>
+
+    <section class="group">
+      <h3>Listening</h3>
+      <label class="field">
+        <span>Speech to text</span>
         <select id="stt-select">
           <option value="auto">Auto</option>
           <option value="browser">Browser (Google / Microsoft)</option>
           <option value="local">Whisper (local)</option>
         </select>
       </label>
-      <label class="setting" title="Voice used to read answers">
-        Voice
-        <select id="voice-select"></select>
-      </label>
-      <label class="toggle" title="Read answers aloud">
-        <input type="checkbox" id="voice-toggle" checked> Speak
-      </label>
-      <button id="reset-btn" class="ghost" title="Clear the conversation">New conversation</button>
-    </div>
-  </header>
-
-  <div id="banner" class="banner" hidden></div>
-
-  <main>
-    <section class="core-zone">
-      <button id="core" class="core" data-state="idle" aria-label="Talk to R.U.B.A.I">
-        <span class="ring r1"></span>
-        <span class="ring r2"></span>
-        <span class="ring r3"></span>
-        <span class="center"></span>
-      </button>
-      <p id="status" class="status">Hold <kbd>Space</kbd> or press <kbd>Enter</kbd> to talk</p>
-      <p id="live" class="live"></p>
-      <div id="tokens" class="tokens" title="Tokens used by Claude for the last answer. New = read for the first time or written (counts fully). Cache = re-read from the prompt cache (much lighter on your plan's limits). Steps = calls to Claude (one per tool round). Session resets with New conversation.">
-        <span>Answer <b id="tok-answer">0</b> tokens</span>
-        <span>new <b id="tok-new">0</b></span>
-        <span>cache <b id="tok-cache" class="dim">0</b></span>
-        <span><b id="tok-steps">0</b> steps</span>
-        <span>Session <b id="tok-session">0</b></span>
-      </div>
     </section>
 
-    <section id="log" class="log" aria-live="polite"></section>
-  </main>
+    <section class="group">
+      <h3>Voice</h3>
+      <label class="field">
+        <span>Voice</span>
+        <select id="voice-select"></select>
+      </label>
+      <label class="switch compact">
+        <input type="checkbox" id="voice-toggle" checked>
+        <span class="switch-track" aria-hidden="true"></span>
+        <span class="switch-text"><b>Read answers aloud</b></span>
+      </label>
+    </section>
 
-  <form id="text-form" class="text-form" autocomplete="off">
-    <input id="text-input" type="text" placeholder="…or type your question here" maxlength="4000">
-    <button type="submit">Send</button>
-  </form>
+    <section class="group">
+      <h3>Usage</h3>
+      <dl id="tokens" class="tokens" title="New = read for the first time or written (counts fully against your limits). Cache = re-read from the prompt cache (much lighter). Steps = calls to the model.">
+        <div><dt>Last answer</dt><dd id="tok-answer">0</dd></div>
+        <div><dt>New</dt><dd id="tok-new">0</dd></div>
+        <div><dt>Cache</dt><dd id="tok-cache">0</dd></div>
+        <div><dt>Steps</dt><dd id="tok-steps">0</dd></div>
+        <div><dt>This conversation</dt><dd id="tok-session">0</dd></div>
+      </dl>
+    </section>
+
+    <p class="keys">
+      <kbd>Space</kbd> hold to talk, <kbd>Enter</kbd> start or stop,
+      <kbd>Esc</kbd> stop the voice, <kbd>T</kbd> exchanges, <kbd>/</kbd> type
+    </p>
+  </aside>
+
+  <!-- Small menu for a conversation or folder (rename, move, delete) -->
+  <div id="menu" class="menu" role="menu" hidden></div>
 
   <script src="/static/app.js"></script>
 </body>
