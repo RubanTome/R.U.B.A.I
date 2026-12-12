@@ -47,7 +47,10 @@ Brain says so and names the connection and workspace it reached.
   opens at once from this cache.
 - **Sync Notion** (top right) reads Notion again. Only pages edited since the
   last sync are re-read, so it is much faster.
-- For each page, R.U.B.A.I reads its first blocks (and one level inside
+- Notion's search does not always list every sub-page, so R.U.B.A.I also walks
+  the tree: the sub-pages and databases found inside each page, and the rows of
+  each database.
+- For each page, R.U.B.A.I reads its first blocks (and a few levels inside
   toggles and columns) to find mentions and a short excerpt. Very long pages
   are only read in part.
 

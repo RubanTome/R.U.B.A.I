@@ -120,8 +120,10 @@ BLOCKS = {
 
 
 class FakeNotion:
-    def __init__(self, workspace=None, fail_with=None):
+    def __init__(self, workspace=None, fail_with=None, blocks=None, tables=None):
         self.workspace = list(workspace or WORKSPACE)
+        self.blocks = blocks or BLOCKS
+        self.tables = tables or {plain_id(TASKS_DS): {"rows": [WORKSPACE[4]]}}
         self.fail_with = fail_with
         self.requests = []
 
@@ -153,10 +155,24 @@ class FakeNotion:
                     "next_cursor": str(start + 3) if more else None,
                 },
             )
-        block = request.url.path.split("/")[3]
-        return httpx.Response(
-            200, json={"results": BLOCKS.get(plain_id(block), []), "has_more": False}
-        )
+        parts = request.url.path.split("/")
+        if parts[2] == "databases":
+            return httpx.Response(200, json=self.tables[parts[3]]["database"])
+        if parts[2] == "data_sources":
+            rows = self.tables[parts[3]]["rows"]
+            body = json.loads(request.content)
+            start = int(body.get("start_cursor") or 0)
+            more = start + 2 < len(rows)
+            return httpx.Response(
+                200,
+                json={
+                    "results": rows[start : start + 2],
+                    "has_more": more,
+                    "next_cursor": str(start + 2) if more else None,
+                },
+            )
+        found = self.blocks.get(plain_id(parts[3]), [])
+        return httpx.Response(200, json={"results": found, "has_more": False})
 
 
 def make_sync(tmp_path, fake, token="secret"):
@@ -227,6 +243,71 @@ def test_second_sync_only_reads_edited_pages(tmp_path):
     assert read == {plain_id(LAUNCH), plain_id(TOGGLE)}
     titles = {n["title"] for n in sync.graph()["nodes"]}
     assert "Launch v2" in titles
+
+
+def block(id, kind, children=False, **body):
+    return {
+        "id": id,
+        "type": kind,
+        "has_children": children,
+        "last_edited_time": "2026-12-01T10:00:00.000Z",
+        kind: body,
+    }
+
+
+def test_sub_pages_and_rows_missing_from_search_are_found(tmp_path):
+    root = "a1" * 16
+    sub = "b2" * 16
+    deep = "c3" * 16
+    db = "d4" * 16
+    source = "e5" * 16
+    blocks = {
+        root: [
+            block("f6" * 16, "column_list", children=True),
+            block(sub, "child_page", title="Sub page"),
+        ],
+        "f6" * 16: [block("f7" * 16, "column", children=True)],
+        "f7" * 16: [block(db, "child_database", title="Reading list")],
+        sub: [block(deep, "child_page", title="Deep page")],
+    }
+    rows = [
+        page(
+            f"{n:032x}",
+            f"Book {n}",
+            {"type": "data_source_id", "data_source_id": source},
+        )
+        for n in range(1, 6)
+    ]
+    tables = {
+        db: {
+            "database": {
+                "object": "database",
+                "id": db,
+                "url": "https://www.notion.so/reading",
+                "title": [text("Reading list")],
+                "data_sources": [{"id": source, "name": "Books"}],
+            },
+            "rows": rows,
+        },
+        source: {"rows": rows},
+    }
+    # Search only returns the top-level page.
+    fake = FakeNotion(
+        workspace=[page(root, "Home", workspace())], blocks=blocks, tables=tables
+    )
+    sync = make_sync(tmp_path, fake)
+    status = sync.refresh(wait=True)
+    assert status["state"] == "idle", status
+    nodes = {n["id"]: n for n in sync.graph()["nodes"]}
+    assert nodes[sub]["parent"] == root
+    assert nodes[deep]["parent"] == sub
+    assert nodes[deep]["depth"] == 2
+    assert nodes[source]["title"] == "Books"
+    assert nodes[source]["parent"] == root  # the database sits in a column of Home
+    assert nodes[source]["kind"] == "database"
+    assert db not in nodes  # shown once, as its table
+    assert {nodes[f"{n:032x}"]["parent"] for n in range(1, 6)} == {source}
+    assert len(nodes) == 9
 
 
 def test_nothing_shared_is_explained(tmp_path):

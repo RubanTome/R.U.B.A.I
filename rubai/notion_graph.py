@@ -17,7 +17,7 @@ import logging
 import re
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,7 +37,11 @@ CACHE_VERSION = 1
 MIN_INTERVAL = 0.34
 # Block requests per page at most: enough for the text and mentions of a
 # normal note, without spending minutes on a huge one.
-MAX_BLOCK_REQUESTS = 6
+MAX_BLOCK_REQUESTS = 8
+# How deep inside a page to look (toggles, columns...).
+MAX_BLOCK_DEPTH = 3
+# Rows read per database at most: 100 per request.
+MAX_ROW_REQUESTS = 20
 EXCERPT_CHARS = 420
 # The view shows at most this many lobes; smaller groups are merged into "Other".
 MAX_LOBES = 8
@@ -246,21 +250,49 @@ def read_blocks(blocks: list[dict[str, Any]]) -> tuple[set[str], list[str]]:
     return links, lines
 
 
+def child_of(block: dict[str, Any], page_id: str) -> dict[str, Any] | None:
+    """A sub-page or database found among a page's blocks."""
+    kind = block.get("type")
+    if kind not in ("child_page", "child_database"):
+        return None
+    return {
+        "id": plain_id(block.get("id")),
+        "kind": "page" if kind == "child_page" else "database",
+        "title": (block.get(kind) or {}).get("title") or "Untitled",
+        "edited": block.get("last_edited_time") or "",
+        "parent": page_id,
+    }
+
+
 def read_page(client: NotionClient, page_id: str) -> dict[str, Any]:
-    """Mentions and a short excerpt of a page, from its blocks."""
+    """Mentions, sub-pages, databases and a short excerpt of a page."""
     budget = [MAX_BLOCK_REQUESTS]
-    blocks = client.block_children(page_id, budget)
-    links, lines = read_blocks(blocks)
-    # One level deeper for toggles, columns and the like: mentions often hide there.
-    for block in blocks:
-        if budget[0] <= 0:
-            break
-        if block.get("has_children") and block.get("type") not in FOREIGN_CHILDREN:
-            more_links, more_lines = read_blocks(
-                client.block_children(block["id"], budget)
-            )
+    links: set[str] = set()
+    lines: list[str] = []
+    children: list[dict[str, Any]] = []
+    # Breadth first, a few levels deep: sub-pages and mentions often sit in
+    # toggles and columns (a column list holds columns, which hold blocks).
+    level = [page_id]
+    for _depth in range(MAX_BLOCK_DEPTH):
+        deeper = []
+        for block_id in level:
+            if budget[0] <= 0:
+                break
+            blocks = client.block_children(block_id, budget)
+            more_links, more_lines = read_blocks(blocks)
             links |= more_links
             lines.extend(more_lines)
+            for block in blocks:
+                child = child_of(block, plain_id(page_id))
+                if child:
+                    children.append(child)
+                elif block.get("has_children") and block.get("type") not in (
+                    FOREIGN_CHILDREN
+                ):
+                    deeper.append(block["id"])
+        level = deeper
+        if not level:
+            break
     excerpt = ""
     for line in lines:
         if len(excerpt) >= EXCERPT_CHARS:
@@ -268,7 +300,41 @@ def read_page(client: NotionClient, page_id: str) -> dict[str, Any]:
         excerpt = f"{excerpt}\n{line}" if excerpt else line
     if len(excerpt) > EXCERPT_CHARS:
         excerpt = excerpt[: EXCERPT_CHARS - 1].rstrip() + "…"
-    return {"links": sorted(links), "excerpt": excerpt}
+    return {"links": sorted(links), "excerpt": excerpt, "children": children}
+
+
+def child_item(child: dict[str, Any]) -> dict[str, Any]:
+    """A sub-page known only from its block, before (or without) reading it."""
+    return {
+        "id": child["id"],
+        "title": child["title"],
+        "icon": None,
+        "url": f"https://www.notion.so/{child['id']}",
+        "kind": child["kind"],
+        "parent": child["parent"],
+        "edited": child["edited"],
+        "relations": [],
+        "aliases": [],
+    }
+
+
+def database_sources(
+    client: NotionClient, database_id: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """A database and its data sources (tables)."""
+    db = client.request("GET", f"/databases/{database_id}")
+    return db, db.get("data_sources") or []
+
+
+def query_rows(client: NotionClient, source_id: str) -> Iterator[dict[str, Any]]:
+    """Every row (page) of a database table."""
+    body: dict[str, Any] = {"page_size": 100}
+    for _ in range(MAX_ROW_REQUESTS):
+        data = client.request("POST", f"/data_sources/{source_id}/query", json=body)
+        yield from data.get("results", [])
+        if not data.get("has_more") or not data.get("next_cursor"):
+            return
+        body["start_cursor"] = data["next_cursor"]
 
 
 # ------------------------------------------------------------------ graph
@@ -472,6 +538,43 @@ class BrainSync:
             log.exception("Notion sync failed")
             self._progress(state="error", message=f"The sync stopped: {e}")
 
+    def _read_table(
+        self,
+        client: NotionClient,
+        table_id: str,
+        items: dict[str, dict[str, Any]],
+        sources: set[str],
+        queried: set[str],
+        found: Callable[[dict[str, Any]], None],
+    ) -> None:
+        """Read a database's rows. One found as a block becomes its tables."""
+        if table_id not in sources:
+            block_item = items.pop(table_id)
+            db, tables = database_sources(client, table_id)
+            for table in tables:
+                source = plain_id(table.get("id"))
+                if not source or source in items:
+                    continue
+                sources.add(source)
+                found(
+                    {
+                        **block_item,
+                        "id": source,
+                        "title": table.get("name") or item_title(db),
+                        "icon": item_icon(db),
+                        "url": db.get("url") or block_item["url"],
+                        "edited": db.get("last_edited_time") or block_item["edited"],
+                        "aliases": [table_id],
+                    }
+                )
+            return
+        if table_id in queried:
+            return
+        queried.add(table_id)
+        for row in query_rows(client, table_id):
+            if not (row.get("in_trash") or row.get("archived")):
+                found(summarize(row))
+
     def _sync(self) -> None:
         client = self.client_factory(self.token)
         # Checks the token first, so a wrong one gets a clear message.
@@ -508,28 +611,59 @@ class BrainSync:
             )
             return
 
+        # Search does not always return every sub-page or database row, so
+        # walk the tree from what it found: sub-pages, databases, their rows.
         old_items = self.cache.get("items", {})
         old_details = self.cache.get("details", {})
         details: dict[str, dict[str, Any]] = {}
-        stale = []
-        for i, item in items.items():
-            known = old_items.get(i)
-            if known and known.get("edited") == item["edited"] and i in old_details:
-                details[i] = old_details[i]
-            elif item["kind"] == "page":
-                stale.append(i)
-        self._progress(
-            done=len(items) - len(stale),
-            message=f"Reading {len(stale)} changed pages" if stale else "Linking",
-        )
-        for count, i in enumerate(stale, 1):
-            try:
-                details[i] = read_page(client, i)
-            except NotionError as e:
-                log.warning("Skipped Notion page %s: %s", i, e)
-                details[i] = {"links": [], "excerpt": ""}
-            self._progress(done=len(items) - len(stale) + count)
-            if count % 25 == 0:
+        pages = deque(i for i, item in items.items() if item["kind"] == "page")
+        tables = deque(i for i, item in items.items() if item["kind"] == "database")
+        sources = {i for i in tables if items[i]["aliases"]}  # data sources
+        queried: set[str] = set()
+        processed = 0
+
+        def found(item: dict[str, Any]) -> None:
+            if item["id"] in items:
+                return
+            items[item["id"]] = item
+            (pages if item["kind"] == "page" else tables).append(item["id"])
+
+        self._progress(message="Reading your pages")
+        while pages or tables:
+            if pages:
+                i = pages.popleft()
+                item = items[i]
+                old = old_details.get(i)
+                known = old_items.get(i)
+                if (
+                    old
+                    and "children" in old
+                    and known
+                    and known["edited"] == item["edited"]
+                ):
+                    details[i] = old
+                else:
+                    try:
+                        details[i] = read_page(client, i)
+                    except NotionError as e:
+                        log.warning("Skipped Notion page %s: %s", i, e)
+                        details[i] = {"links": [], "excerpt": "", "children": []}
+                for child in details[i]["children"]:
+                    known_child = items.get(child["id"])
+                    if known_child is None:
+                        found(child_item(child))
+                    elif not known_child["parent"]:
+                        # Pages inside a toggle or column have a block as parent.
+                        known_child["parent"] = i
+            else:
+                i = tables.popleft()
+                try:
+                    self._read_table(client, i, items, sources, queried, found)
+                except NotionError as e:
+                    log.warning("Skipped Notion database %s: %s", i, e)
+            processed += 1
+            self._progress(done=processed, total=len(items))
+            if processed % 25 == 0:
                 # Save along the way: a long first sync can resume where it stopped.
                 self.cache.update(
                     items={**old_items, **items}, details={**old_details, **details}
