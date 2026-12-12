@@ -64,7 +64,9 @@ def test_answer_and_command_line(tmp_path, monkeypatch):
     assert "--resume" not in call.args
     # Never bill an API account: the key must not reach Claude Code.
     assert "ANTHROPIC_API_KEY" not in call.env
-    assert (tmp_path / "system-prompt.txt").read_text(encoding="utf-8")
+    prompt = (tmp_path / "system-prompt.txt").read_text(encoding="utf-8")
+    # Connector tools are loaded one by one by exact name, not by keywords.
+    assert '"select:<exact tool name>"' in prompt
     mcp = json.loads((tmp_path / "mcp.json").read_text(encoding="utf-8"))
     assert mcp["mcpServers"]["rubai"]["args"] == ["-m", "rubai.skills.mcp_server"]
     assert mcp["mcpServers"]["rubai"]["env"]["RUBAI_WORKDIR"] == str(tmp_path)

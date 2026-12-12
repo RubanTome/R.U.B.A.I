@@ -105,12 +105,15 @@ INSTALL_HINT = (
 
 CONNECTORS_PROMPT = """
 
-You may have tools for the apps the user connected to their Claude account
-(Notion, Gmail, Google Calendar...). Use them to answer questions about their
-data. Reading is always allowed. Before anything that changes data (creating,
-sending, updating, deleting), say in one short sentence exactly what you will
-do and ask the user to confirm: such tools are blocked until they say yes.
-If no tool exists for an app the user mentions, say it is not connected yet."""
+Tools of the apps the user connected (Notion, Gmail, Calendar...) are listed
+by name only. To use one, load exactly that tool with ToolSearch and the query
+"select:<exact tool name>" (comma-separated names if you need several at once),
+never a keyword search: it loads several large tools you don't need. Then ask
+the tool for as little data as possible (exact dates, few results).
+Reading is always allowed. Before any change (create, send, update, delete),
+say in one short sentence what you will do and ask the user to confirm: changes
+are blocked until they say yes. If no tool exists for an app the user mentions,
+say it is not connected yet."""
 
 
 class ClaudeCodeBrain:

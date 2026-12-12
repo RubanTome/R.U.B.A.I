@@ -145,7 +145,9 @@ answers (in amber), then the final count (in cyan):
 To keep answers light, R.U.B.A.I:
 
 - lets Claude Code load the tools of your connectors only when needed (tool
-  search) instead of sending all their definitions with every step;
+  search) instead of sending all their definitions with every step, and asks
+  Claude to load only the exact tool it needs (a keyword search would load
+  five tools, with their long definitions, re-read at every step);
 - leaves out your CLAUDE.md files, memory, skills and slash commands, which are
   meant for coding sessions;
 - gives Claude the local date and time with each question, so "what do I
