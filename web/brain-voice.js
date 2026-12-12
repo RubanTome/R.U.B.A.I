@@ -1,7 +1,7 @@
 // Talk to R.U.B.A.I from the Brain page: hold Space (or click "Talk"), say
-// "find Lab 7 DNS", "sync Notion", "back to the voice page"... The server
-// understands app commands without any AI call (rubai/app_control.py); other
-// questions get an answer, read aloud with the voice picked in the settings.
+// "find Lab 7 DNS", "sync Notion", "back to the voice page"... The AI acts
+// with the app tools (rubai/app_control.py), told what this page shows; its
+// answer is read aloud with the voice picked in the settings.
 
 (() => {
   "use strict";
@@ -133,7 +133,8 @@
     }
     setState("thinking");
     show(text, "Thinking…", true);
-    const done = await Rubai.chat(text).catch((err) => ({ type: "error", detail: err.message }));
+    const screen = window.rubaiBrain?.state?.() || "page=brain";
+    const done = await Rubai.chat(text, { screen }).catch((err) => ({ type: "error", detail: err.message }));
     setState("idle");
     if (done.type !== "done") {
       show(done.detail || "Something went wrong.");

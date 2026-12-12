@@ -1191,6 +1191,12 @@ window.rubaiBrain = {
   show: (cmd) => whenSettled(() => applyFocus(cmd)),
   search: (query) => whenSettled(() => applyFocus({ query })),
   sync: () => refresh(),
+  // What the user sees, in one line for the AI.
+  state() {
+    const note = S.nodes?.[S.selected];
+    const lobe = S.focusLobe !== null ? S.lobes?.[S.focusLobe] : null;
+    return `page=brain; note=${note ? `"${note.title}" (id ${note.id})` : "none"}; lobe=${lobe ? lobe.title : "none"}`;
+  },
   view(tool, on) {
     if (tool === "home") {
       select(-1);
