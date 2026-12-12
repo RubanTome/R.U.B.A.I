@@ -223,6 +223,21 @@ Good to know:
 - A server added to Claude Code without `--scope user` only exists in the
   folder where you added it, so R.U.B.A.I does not see it.
 
+## The Brain: your Notion notes in 3D
+
+The **Brain** section (top left, next to **Voice**, or `http://localhost:8000/brain`)
+shows every Notion page R.U.B.A.I can read as a neuron inside a 3D brain. Each
+top-level page of your workspace becomes a lobe with its own colour; pages are
+linked when one is inside another, when one mentions or links to another, and
+through database relations.
+
+- Drag to turn it, scroll to zoom, click a note to read its first lines and
+  open it in Notion. **/** searches, **Esc** closes, **L** names, **G** glow,
+  **S** slow spin, **0** whole brain. Click a lobe in the legend to show only it.
+- It reads Notion directly with a read-only integration, so it costs no Claude
+  tokens. Until you connect it, a sample brain is shown.
+- Setup (two minutes) and how syncing works: [docs/BRAIN.md](docs/BRAIN.md).
+
 ## Usage
 
 The home page is only the voice assistant: the emblem in the middle. Everything

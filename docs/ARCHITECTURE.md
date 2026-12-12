@@ -54,11 +54,15 @@ rubai/
                    the brain's context from one conversation to another
   stt.py           local speech-to-text (Whisper)
   tts.py           natural voices (edge-tts)
+  notion_graph.py  the Brain: reads Notion (pages, mentions, relations) into
+                   a cached graph, synced in the background
   skills/          skills Claude can use
     __init__.py    the registry (@skill)
     clock.py       example: current date and time
     mcp_server.py  serves the skills to Claude Code over MCP
 web/               the interface (index.html, style.css, app.js)
+  brain.*          the Brain section: 3D map of the Notion notes (three.js)
+  vendor/          three.js and the Chakra Petch font, served locally
 tests/             automated tests (pytest), no API key needed
 ```
 
