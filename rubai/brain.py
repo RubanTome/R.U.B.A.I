@@ -1,21 +1,25 @@
-"""The "brain" of R.U.B.A.I: the conversation with Claude.
+"""The "brain" of R.U.B.A.I: the model that answers.
 
-Two backends are available (setting RUBAI_BACKEND):
-- "subscription" (default): Claude Code signed in with your Claude plan,
+Several brains (providers) can be plugged in, see providers.py:
+- "claude-code" (default): Claude Code signed in with your Claude plan,
   see claude_code.py;
-- "api": the Claude API with an API key, implemented here in ApiBrain.
+- "anthropic": the Claude API with an API key, implemented here in ApiBrain;
+- "ollama" and "openai": local or OpenAI-compatible models, openai_compat.py.
 
-Both keep the conversation history and let Claude use R.U.B.A.I skills.
+Every brain has the same methods (ask, reset, status, models, export_state,
+import_state), keeps the conversation history and can use R.U.B.A.I skills.
+This module holds what they share: the system prompt and BrainError.
 """
 
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 from typing import Any
 
 import anthropic
 
-from . import skills
+from . import permissions, skills, tools
 from .config import settings
 from .usage import Usage
 
@@ -50,14 +54,26 @@ class BrainError(Exception):
     """A readable error to show to the user."""
 
 
+def model_list(choices: dict[str, str]) -> list[dict[str, str]]:
+    """Models in the format of /api/health: [{"id": ..., "label": ...}]."""
+    return [{"id": k, "label": v} for k, v in choices.items()]
+
+
 class ApiBrain:
     """Backend that calls the Claude API directly (billed per request)."""
 
     backend = "api"
+    provider = "anthropic"
 
-    def __init__(self, client: Any | None = None, model: str | None = None):
+    def __init__(
+        self,
+        client: Any | None = None,
+        model: str | None = None,
+        workdir: Path | None = None,
+    ):
         self._client = client
         self.model = model or settings.model or DEFAULT_API_MODEL
+        self.workdir = Path(workdir or settings.home)
         self.history: list[dict[str, Any]] = []
         self.last_model: str | None = None
         # Tokens of the last answer, and of the whole conversation.
@@ -87,9 +103,24 @@ class ApiBrain:
             self._client = anthropic.Anthropic()
         return self._client
 
+    def models(self) -> list[dict[str, str]]:
+        return model_list(MODEL_CHOICES)
+
     def reset(self) -> None:
         with self._lock:
             self.history.clear()
+            self.session_usage = Usage()
+
+    def export_state(self) -> dict[str, Any]:
+        """The conversation as plain JSON, to save it and switch back later."""
+        with self._lock:
+            return {"history": _to_json(self.history)}
+
+    def import_state(self, state: dict[str, Any] | None) -> None:
+        """Continue a saved conversation (None = a new one)."""
+        with self._lock:
+            history = (state or {}).get("history")
+            self.history = list(history) if isinstance(history, list) else []
             self.session_usage = Usage()
 
     def ask(self, text: str, model: str | None = None, on_event: Any = None) -> str:
@@ -108,6 +139,8 @@ class ApiBrain:
             self.last_usage = Usage()
             self.last_steps = 0
             self._on_event = on_event
+            self.workdir.mkdir(parents=True, exist_ok=True)
+            permissions.start_turn(text, self.workdir)
             try:
                 return self._run(API_MODEL_IDS.get(model or "", self.model))
             except BrainError:
@@ -136,6 +169,8 @@ class ApiBrain:
                     "Claude is not configured. Add your key to the .env file "
                     "(ANTHROPIC_API_KEY=...)."
                 ) from e
+            finally:
+                permissions.end_turn(self.workdir)
 
     def _run(self, model: str) -> str:
         tools = skills.tool_definitions()
@@ -191,26 +226,18 @@ class ApiBrain:
                 }
             )
 
-    @staticmethod
-    def _run_tools(content: list[Any]) -> list[dict[str, Any]]:
+    def _run_tools(self, content: list[Any]) -> list[dict[str, Any]]:
         results = []
         for block in content:
             if getattr(block, "type", None) != "tool_use":
                 continue
-            try:
-                output = skills.run_skill(block.name, dict(block.input or {}))
-                results.append(
-                    {"type": "tool_result", "tool_use_id": block.id, "content": output}
-                )
-            except Exception as e:  # noqa: BLE001 - a broken skill must not crash everything
-                results.append(
-                    {
-                        "type": "tool_result",
-                        "tool_use_id": block.id,
-                        "content": f"Error: {e}",
-                        "is_error": True,
-                    }
-                )
+            output, is_error = tools.run_tool(
+                block.name, dict(block.input or {}), self.workdir
+            )
+            result = {"type": "tool_result", "tool_use_id": block.id, "content": output}
+            if is_error:
+                result["is_error"] = True
+            results.append(result)
         return results
 
 
@@ -220,14 +247,21 @@ def _extract_text(content: list[Any]) -> str:
     ).strip()
 
 
-def create_brain() -> Any:
-    """Build the brain selected by RUBAI_BACKEND."""
-    if settings.backend == "api":
-        return ApiBrain()
-    if settings.backend == "subscription":
-        from .claude_code import ClaudeCodeBrain
+def _to_json(value: Any) -> Any:
+    """Turn API objects (content blocks) into plain JSON-compatible data."""
+    if isinstance(value, list):
+        return [_to_json(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _to_json(v) for k, v in value.items()}
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json", exclude_none=True)
+    if hasattr(value, "__dict__"):
+        return {k: _to_json(v) for k, v in vars(value).items()}
+    return value
 
-        return ClaudeCodeBrain()
-    raise ValueError(
-        f"Unknown RUBAI_BACKEND {settings.backend!r} (use 'subscription' or 'api')."
-    )
+
+def create_brain() -> Any:
+    """Build the brain chosen in the app, or by RUBAI_PROVIDER / RUBAI_BACKEND."""
+    from .providers import create_provider, startup_provider
+
+    return create_provider(startup_provider())

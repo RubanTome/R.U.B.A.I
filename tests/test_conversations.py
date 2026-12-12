@@ -209,3 +209,18 @@ def test_errors(fake_client):
     assert res.status_code == 400
     bad = {"messages": [{"role": "system", "text": "x"}]}
     assert client.post("/api/conversations", json=bad).status_code == 422
+
+
+def test_a_new_brain_starts_fresh():
+    store = ConversationStore(":memory:")
+    conv = store.create_conversation("A")["id"]
+    contexts = BrainContexts(store)
+    old = SessionBrain()
+    contexts.switch(old, conv)
+    old.ask("hi")
+    contexts.new_brain()
+    assert contexts.active == EPHEMERAL
+    new = SessionBrain()
+    contexts.switch(new, conv)
+    # Restored from the saved state only (none here), not from the old brain.
+    assert new.session_id is None

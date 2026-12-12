@@ -109,12 +109,32 @@ and the exact model that answered is shown next to the R.U.B.A.I title.
   `claude-opus-5-5`. `RUBAI_MODEL` in `.env` changes the default.
 - On a Pro plan, Opus uses your usage limits faster than Sonnet or Haiku.
 
-## Two ways to reach Claude
+## Choose the brain: Claude Code, Claude API, Ollama...
 
-| `RUBAI_BACKEND` | How it works | Cost | Where it runs |
+R.U.B.A.I is a harness, in the spirit of Hermes Agent: the voice, the skills
+and the confirmation before any change stay the same, and you pick the model
+that thinks. Choose it in the app (the choice is remembered in
+`~/.rubai/preferences.json`), or set the default with `RUBAI_PROVIDER` in `.env`.
+
+| Provider | How it works | Cost | Setup |
 |---|---|---|---|
-| `subscription` (default) | Runs `claude -p` (Claude Code) on your computer | Included in your Claude plan, within its usage limits | Any computer where Claude Code is installed and signed in |
-| `api` | Calls the Claude API with `ANTHROPIC_API_KEY` | Billed per request ([console.anthropic.com](https://console.anthropic.com/settings/keys)) | Anywhere, including Docker on a server |
+| `claude-code` (default) | Runs `claude -p` (Claude Code) on your computer, with your claude.ai connectors | Included in your Claude plan, within its usage limits | Claude Code installed and signed in |
+| `anthropic` | Calls the Claude API | Billed per request | `ANTHROPIC_API_KEY` ([console.anthropic.com](https://console.anthropic.com/settings/keys)) |
+| `ollama` | An open model running on your computer with [Ollama](https://ollama.com) | Free, works offline | Install Ollama, then `ollama pull qwen3` (any model with tool support) |
+| `openai` | Any OpenAI-compatible server: OpenRouter, LM Studio, llama.cpp, vLLM, OpenAI... | Depends on the server | `RUBAI_OPENAI_URL` (+ `RUBAI_OPENAI_API_KEY` online) |
+
+Good to know:
+
+- Switching brain starts a new conversation.
+- The **Model** menu lists the models of the current brain: Claude's models,
+  the models installed in Ollama (`ollama list`), or the ones you list in
+  `RUBAI_OPENAI_MODEL` (comma-separated, for OpenRouter's long list).
+- The apps connected to your Claude account (Notion, Gmail...) only work with
+  `claude-code`. The other brains get R.U.B.A.I's own skills.
+- A small local model is fast but less clever than Claude, and some can't use
+  tools: R.U.B.A.I then simply talks with them without tools.
+- `RUBAI_BACKEND` (`subscription` / `api`) still works as the older name of
+  `claude-code` / `anthropic`.
 
 Good to know about the subscription mode:
 
@@ -214,8 +234,9 @@ orange = speaking.
 
 ## Run it on a home server (Docker)
 
-The Docker image uses the `api` backend, because the subscription mode needs
-Claude Code signed in on the same machine.
+The Docker image uses the `anthropic` brain, because Claude Code must be signed
+in on the same machine. An Ollama running on the server works too: set
+`RUBAI_PROVIDER=ollama` and `RUBAI_OLLAMA_URL=http://<host>:11434/v1`.
 
 ```bash
 git clone https://github.com/RubanTome/R.U.B.A.I.git

@@ -2,7 +2,7 @@
 
 By default R.U.B.A.I is ephemeral: you talk, it answers, nothing is saved.
 When saving is turned on in the app, each conversation and its messages are
-kept in a small SQLite file (RUBAI_DATA_DIR/rubai.db, ~/.rubai by default),
+kept in a small SQLite file (rubai.db in R.U.B.A.I's folder, ~/.rubai),
 on your own computer.
 
 This module also switches the brain between conversations (see
@@ -279,6 +279,12 @@ class BrainContexts:
             self._kept.pop(key, None)
             if self.active == key:
                 self.active = None  # the next question starts fresh
+
+    def new_brain(self) -> None:
+        """Another brain (provider) took over: it starts with a fresh context."""
+        with self.lock:
+            self._kept.clear()
+            self.active = EPHEMERAL
 
     def clear_ephemeral(self, brain: Any) -> None:
         with self.lock:

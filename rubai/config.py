@@ -11,12 +11,26 @@ load_dotenv()
 
 @dataclass(frozen=True)
 class Settings:
-    # "subscription" (default): use Claude Code signed in with your Claude plan.
-    # "api": use the Claude API with ANTHROPIC_API_KEY (billed per request).
+    # Older name of RUBAI_PROVIDER: "subscription" = claude-code, "api" = anthropic.
     backend: str = os.getenv("RUBAI_BACKEND", "subscription").strip().lower()
+    # The brain used when the app starts (it can be changed in the app):
+    #   claude-code (default) = Claude Code signed in with your Claude plan
+    #   anthropic             = the Claude API, billed per request
+    #   ollama                = a model running on this computer with Ollama
+    #   openai                = any OpenAI-compatible server (OpenRouter, LM Studio...)
+    # Empty = deduced from RUBAI_BACKEND.
+    provider: str = os.getenv("RUBAI_PROVIDER", "").strip().lower()
     # Optional model override. Empty = Claude Code's default model
-    # (subscription) or claude-opus-5-5 (api).
+    # (claude-code) or claude-opus-5-5 (anthropic).
     model: str | None = os.getenv("RUBAI_MODEL") or None
+    # Ollama: address of its OpenAI-compatible API, and the model to use
+    # (empty = the first model installed, see `ollama list`).
+    ollama_url: str = os.getenv("RUBAI_OLLAMA_URL", "http://localhost:11434/v1").strip()
+    ollama_model: str = os.getenv("RUBAI_OLLAMA_MODEL", "").strip()
+    # Any OpenAI-compatible server: OpenRouter (https://openrouter.ai/api/v1),
+    # LM Studio (http://localhost:1234/v1), vLLM, llama.cpp, OpenAI...
+    openai_url: str = os.getenv("RUBAI_OPENAI_URL", "").strip()
+    openai_model: str = os.getenv("RUBAI_OPENAI_MODEL", "").strip()
     # Default speech-to-text mode (can be changed in the app):
     #   "auto" (default) = the browser's speech recognition when it works
     #                      (Chrome/Edge), local Whisper otherwise (Brave, Firefox...)
@@ -72,16 +86,24 @@ class Settings:
     # question starts a new conversation: every step re-reads the whole
     # history. 0 = never.
     session_max_tokens: int = int(os.getenv("RUBAI_SESSION_MAX_TOKENS", "25000") or 0)
-    # Folder where R.U.B.A.I keeps its data (saved conversations: rubai.db).
-    data_dir: Path = Path(
-        os.getenv("RUBAI_DATA_DIR", "").strip() or Path.home() / ".rubai"
-    ).expanduser()
     host: str = os.getenv("RUBAI_HOST", "127.0.0.1")
     port: int = int(os.getenv("RUBAI_PORT", "8000"))
 
     @property
     def api_key_present(self) -> bool:
         return bool(os.getenv("ANTHROPIC_API_KEY"))
+
+    @property
+    def openai_key(self) -> str:
+        # Read when needed (not at import), so a key is never kept in a log.
+        return (
+            os.getenv("RUBAI_OPENAI_API_KEY") or os.getenv("OPENAI_API_KEY") or ""
+        ).strip()
+
+    @property
+    def home(self) -> Path:
+        """R.U.B.A.I's work folder: Claude Code's session, confirmations, choices."""
+        return Path(os.getenv("RUBAI_HOME") or Path.home() / ".rubai")
 
 
 settings = Settings()
