@@ -1,4 +1,4 @@
-# Normalise les fins de ligne (LF dans le repo, quel que soit l'OS)
+# Normalize line endings (LF in the repo, whatever the OS)
 * text=auto eol=lf
 
 *.png binary

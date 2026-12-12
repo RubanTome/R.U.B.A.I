@@ -1,4 +1,4 @@
-# Mises à jour automatiques des dépendances (une PR par mise à jour, chaque semaine)
+# Automatic dependency updates (checked weekly)
 version: 2
 updates:
   - package-ecosystem: github-actions

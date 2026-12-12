@@ -1,4 +1,4 @@
-# --- Secrets : ne JAMAIS committer ---
+# --- Secrets: NEVER commit these ---
 .env
 .env.*
 !.env.example
@@ -31,14 +31,14 @@ npm-debug.log*
 yarn-error.log*
 .pnpm-store/
 
-# --- Données locales de l'assistant (enregistrements, cache, modèles) ---
+# --- Assistant local data (recordings, cache, models) ---
 recordings/
 captures/
 *.log
 models/
 .cache/
 
-# --- OS / éditeurs ---
+# --- OS / editors ---
 .DS_Store
 Thumbs.db
 .idea/
