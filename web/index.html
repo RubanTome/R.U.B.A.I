@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>R.U.B.A.I</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>R.U.B.A.I</h1>
+    <div class="header-actions">
+      <label class="toggle" title="Read answers aloud">
+        <input type="checkbox" id="voice-toggle" checked> Voice
+      </label>
+      <button id="reset-btn" class="ghost" title="Clear the conversation">New conversation</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main>
+    <section class="core-zone">
+      <button id="core" class="core" data-state="idle" aria-label="Talk to R.U.B.A.I">
+        <span class="ring r1"></span>
+        <span class="ring r2"></span>
+        <span class="ring r3"></span>
+        <span class="center"></span>
+      </button>
+      <p id="status" class="status">Hold <kbd>Space</kbd> or press <kbd>Enter</kbd> to talk</p>
+      <p id="live" class="live"></p>
+    </section>
+
+    <section id="log" class="log" aria-live="polite"></section>
+  </main>
+
+  <form id="text-form" class="text-form" autocomplete="off">
+    <input id="text-input" type="text" placeholder="…or type your question here" maxlength="4000">
+    <button type="submit">Send</button>
+  </form>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
