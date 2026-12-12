@@ -16,12 +16,15 @@ class Settings:
     # Optional model override. Empty = Claude Code's default model
     # (subscription) or claude-opus-5-5 (api).
     model: str | None = os.getenv("RUBAI_MODEL") or None
-    # Speech-to-text: "local" (default) = Whisper on this computer, works in
-    # every browser; "browser" = the browser's Web Speech API (Chrome/Edge).
-    stt: str = os.getenv("RUBAI_STT", "local").strip().lower()
-    # Whisper model size for local speech-to-text: tiny, base, small, medium,
-    # large-v3, turbo... Bigger = more accurate but slower.
-    whisper_model: str = os.getenv("RUBAI_WHISPER_MODEL", "small")
+    # Default speech-to-text mode (can be changed in the app):
+    #   "auto" (default) = the browser's speech recognition when it works
+    #                      (Chrome/Edge), local Whisper otherwise (Brave, Firefox...)
+    #   "browser"        = always the browser's Web Speech API
+    #   "local"          = always Whisper on this computer
+    stt: str = os.getenv("RUBAI_STT", "auto").strip().lower()
+    # Whisper model: tiny, base, small, medium, large-v3, turbo...
+    # Empty = "turbo" with an NVIDIA GPU, "small" on a CPU.
+    whisper_model: str = os.getenv("RUBAI_WHISPER_MODEL", "").strip()
     # Language used for speech recognition and the spoken voice (BCP 47 tag).
     language: str = os.getenv("RUBAI_LANGUAGE", "fr-FR")
     host: str = os.getenv("RUBAI_HOST", "127.0.0.1")

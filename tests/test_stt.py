@@ -47,6 +47,8 @@ def test_transcribe_joins_segments_and_uses_the_language():
     assert created[0].size == "tiny"
     assert created[0].calls[0]["language"] == "fr"
     assert created[0].calls[0]["vad_filter"] is True
+    assert created[0].calls[0]["beam_size"] == 5
+    assert created[0].calls[0]["condition_on_previous_text"] is False
 
 
 def test_model_is_loaded_once():
@@ -100,3 +102,14 @@ def test_real_decoder_reads_browser_webm(tmp_path):
     t = Transcriber(model_size="tiny", model_factory=FakeModel)
     samples = t._decode(path.read_bytes())
     assert 15000 < len(samples) < 17000  # about 1 second at 16 kHz
+
+
+def test_default_model_depends_on_the_gpu(monkeypatch):
+    import ctranslate2
+
+    from rubai import stt
+
+    monkeypatch.setattr(ctranslate2, "get_cuda_device_count", lambda: 1)
+    assert stt.default_model_size() == "turbo"
+    monkeypatch.setattr(ctranslate2, "get_cuda_device_count", lambda: 0)
+    assert stt.default_model_size() == "small"
