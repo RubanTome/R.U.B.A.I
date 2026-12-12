@@ -69,11 +69,14 @@ class UsageMeter:
     def __init__(self) -> None:
         self.done = Usage()
         self.current = Usage()
+        # Number of model calls so far (one per tool round).
+        self.steps = 0
 
     def feed(self, event: dict[str, Any]) -> bool:
         """Read one API stream event. Returns True when the counts changed."""
         kind = event.get("type")
         if kind == "message_start":
+            self.steps += 1
             self.current = Usage.from_api((event.get("message") or {}).get("usage"))
             return True
         if kind == "message_delta" and event.get("usage"):

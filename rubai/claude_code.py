@@ -34,6 +34,14 @@ from .usage import Usage, UsageMeter
 
 # Called with {"type": "usage", "usage": {...}} while Claude answers.
 EventCallback = Callable[[dict[str, Any]], None]
+# Tool rounds allowed for one answer (a search, then reading a page...).
+MAX_TURNS = 8
+# Environment that keeps Claude Code's context small: your CLAUDE.md files
+# and auto memory are for coding sessions, R.U.B.A.I doesn't need them.
+LEAN_ENV = {
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+}
 # Live token counts are sent at most this often (seconds).
 USAGE_EVENT_INTERVAL = 0.15
 
@@ -125,6 +133,10 @@ class ClaudeCodeBrain:
         # Tokens of the last answer, and of the whole conversation.
         self.last_usage = Usage()
         self.session_usage = Usage()
+        # Number of model calls (steps) of the last answer.
+        self.last_steps = 0
+        self._last_answer_at = 0.0
+        self._idle_seconds = settings.session_idle_minutes * 60
         self._runner = runner
         self._timeout = timeout
         self._lock = threading.Lock()
@@ -162,13 +174,19 @@ class ClaudeCodeBrain:
             raise BrainError(INSTALL_HINT)
 
         with self._lock:
+            idle = time.monotonic() - self._last_answer_at
+            if self.session_id and self._idle_seconds and idle > self._idle_seconds:
+                # Long pause: start fresh instead of re-reading an old history.
+                self.session_id = None
             self._prepare_workdir()
             permissions.start_turn(text, self.workdir)
             try:
                 data = self._call(text, model or self.model, on_event)
             finally:
                 permissions.end_turn(self.workdir)
+            self._last_answer_at = time.monotonic()
             self.last_usage = Usage.from_api(data.get("usage"))
+            self.last_steps = int(data.get("num_turns") or 0)
             self.session_usage = self.session_usage + self.last_usage
             self.session_id = data.get("session_id") or self.session_id
             self.last_model = _main_model(data) or self.last_model
@@ -188,15 +206,24 @@ class ClaudeCodeBrain:
             "--include-partial-messages",
             "--system-prompt-file",
             str(self.workdir / "system-prompt.txt"),
-            # No built-in tools (shell, files, web).
+            # No built-in tools (shell, files, web) except ToolSearch: with it,
+            # the tools of your connectors are only listed by name and loaded
+            # when Claude needs one. Without it, Claude Code sends every tool
+            # definition of every connector with each request (tens of
+            # thousands of tokens, re-sent at each tool round).
             "--tools",
-            "",
+            "ToolSearch",
+            # No skills or slash commands listed in the context either.
+            "--disable-slash-commands",
             # R.U.B.A.I skills, on top of your claude.ai connectors and
             # user-scope MCP servers, which Claude Code loads by itself.
             "--mcp-config",
             str(self.workdir / "mcp.json"),
             "--allowedTools",
             "mcp__rubai",
+            "ToolSearch",
+            "--max-turns",
+            str(MAX_TURNS),
             # Every other tool call is checked by R.U.B.A.I: reading is
             # allowed, changes wait for your "yes".
             "--permission-prompt-tool",
@@ -210,6 +237,7 @@ class ClaudeCodeBrain:
             args += ["--resume", self.session_id]
 
         env = {k: v for k, v in os.environ.items() if k not in API_BILLING_VARS}
+        env.update(LEAN_ENV)
         meter = UsageMeter()
         result: dict[str, Any] = {}
         other_output: list[str] = []
@@ -234,7 +262,13 @@ class ClaudeCodeBrain:
                 now = time.monotonic()
                 if changed and on_event and now - last_sent >= USAGE_EVENT_INTERVAL:
                     last_sent = now
-                    on_event({"type": "usage", "usage": meter.usage.to_dict()})
+                    on_event(
+                        {
+                            "type": "usage",
+                            "usage": meter.usage.to_dict(),
+                            "steps": meter.steps,
+                        }
+                    )
 
         try:
             proc = self._runner(
@@ -257,6 +291,10 @@ class ClaudeCodeBrain:
             raise BrainError(f"Claude Code error: {detail[:300] or 'no output'}")
         data = result
 
+        if data.get("subtype") == "error_max_turns":
+            raise BrainError(
+                "That took too many steps, could you ask something more precise?"
+            )
         if data.get("is_error"):
             message = str(data.get("result") or data.get("subtype") or "unknown error")
             lowered = message.lower()

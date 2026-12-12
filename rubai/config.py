@@ -36,6 +36,12 @@ class Settings:
     tts_voice: str = os.getenv("RUBAI_TTS_VOICE", "").strip()
     # Language used for speech recognition and the spoken voice (BCP 47 tag).
     language: str = os.getenv("RUBAI_LANGUAGE", "fr-FR")
+    # After this many minutes without a question, the next one starts a new
+    # conversation: a long history is re-read by Claude at every answer.
+    # 0 = never.
+    session_idle_minutes: float = float(
+        os.getenv("RUBAI_SESSION_IDLE_MINUTES", "30") or 0
+    )
     host: str = os.getenv("RUBAI_HOST", "127.0.0.1")
     port: int = int(os.getenv("RUBAI_PORT", "8000"))
 

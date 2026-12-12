@@ -199,11 +199,13 @@ def test_chat_stream_sends_usage_then_the_answer(fake_client):
             "output": 3,
             "total": 10,
         },
+        "steps": 1,
     }
     done = events[-1]
     assert done["type"] == "done"
     assert done["reply"] == "Bonjour"
     assert done["session_usage"]["total"] == 10
+    assert done["steps"] == 1
     assert client.get("/api/health").json()["session_usage"]["total"] == 10
 
 

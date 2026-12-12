@@ -47,6 +47,8 @@ class ChatResponse(BaseModel):
     # Tokens of this answer and of the whole conversation (see usage.py).
     usage: dict[str, int] | None = None
     session_usage: dict[str, int] | None = None
+    # Model calls for this answer (one per tool round).
+    steps: int | None = None
 
 
 class TranscribeResponse(BaseModel):
@@ -113,6 +115,7 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
         for name in ("usage", "session_usage"):
             counts = getattr(brain, "last_usage" if name == "usage" else name, None)
             details[name] = counts.to_dict() if counts is not None else None
+        details["steps"] = getattr(brain, "last_steps", None)
         return details
 
     @app.post("/api/chat/stream")
