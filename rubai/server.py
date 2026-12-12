@@ -10,6 +10,9 @@
 - /api/conversations, /api/folders -> saved conversations, in folders
 - POST /api/provider -> switch the brain (claude-code, anthropic, ollama, openai)
 - GET  /api/health  -> app status (provider, ready, models, language, skills)
+- GET  /brain       -> the Brain section: 3D map of the Notion notes
+- GET  /api/brain   -> the cached Notion graph and the sync status
+- POST /api/brain/refresh -> read Notion again in the background
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ from .conversations import (
     NotFound,
     export_state,
 )
+from .notion_graph import BrainSync, NotionError
 from .stt import Transcriber, TranscriptionError
 from .tts import SpeechError, default_voice, is_known_voice, synthesize, voices_for
 
@@ -108,6 +112,7 @@ def create_app(
     brain: Any | None = None,
     transcriber: Any | None = None,
     store: ConversationStore | None = None,
+    notion: BrainSync | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -123,6 +128,9 @@ def create_app(
     app.state.synthesize = synthesize
     app.state.store = store or ConversationStore(settings.home / "rubai.db")
     app.state.contexts = BrainContexts(app.state.store)
+    app.state.notion = notion or BrainSync(
+        settings.notion_token, settings.home / "notion_brain.json"
+    )
 
     @app.get("/api/health")
     def health() -> dict:
@@ -347,6 +355,27 @@ def create_app(
     @app.get("/")
     def index() -> FileResponse:
         return FileResponse(WEB_DIR / "index.html")
+
+    # ---------------------------------------------------- Brain (Notion map)
+    @app.get("/brain")
+    def brain_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "brain.html")
+
+    @app.get("/api/brain")
+    def brain_graph() -> dict:
+        notion: BrainSync = app.state.notion
+        return {"status": notion.status(), "graph": notion.graph()}
+
+    @app.get("/api/brain/status")
+    def brain_status() -> dict:
+        return app.state.notion.status()
+
+    @app.post("/api/brain/refresh")
+    def brain_refresh() -> dict:
+        try:
+            return app.state.notion.refresh()
+        except NotionError as e:
+            raise HTTPException(400, str(e)) from e
 
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     return app
