@@ -91,6 +91,9 @@ class Transcriber:
         self._on_gpu = False
         self._model: Any = None
         self._lock = threading.Lock()
+        # One transcription at a time: live (partial) requests never queue up
+        # behind each other or slow down the final one.
+        self._busy = threading.Lock()
 
     # ------------------------------------------------------------- model
     def _load(self) -> Any:
@@ -156,7 +159,24 @@ class Transcriber:
         return self._model is not None
 
     # -------------------------------------------------------- transcribe
-    def transcribe(self, audio: bytes) -> str:
+    def transcribe(self, audio: bytes, partial: bool = False) -> str | None:
+        """Turn a recording into text.
+
+        partial=True is for the live preview while the user is still talking:
+        it returns None (skipped) instead of waiting when Whisper is busy or
+        not loaded yet.
+        """
+        if partial:
+            if not self.ready or not self._busy.acquire(blocking=False):
+                return None
+        else:
+            self._busy.acquire()
+        try:
+            return self._transcribe(audio)
+        finally:
+            self._busy.release()
+
+    def _transcribe(self, audio: bytes) -> str:
         if not audio:
             raise TranscriptionError("No audio received.")
         if len(audio) > MAX_AUDIO_BYTES:

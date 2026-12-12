@@ -178,3 +178,16 @@ def test_warm_up_loads_and_runs_the_model_once():
     assert len(created) == 1
     assert len(created[0].calls) == 1
     assert created[0].calls[0]["vad_filter"] is False
+
+
+def test_partial_is_skipped_when_not_loaded_or_busy():
+    t, created = make()
+    assert t.transcribe(b"a", partial=True) is None  # model not loaded yet
+    assert created == []
+    t.transcribe(b"a")
+    assert t.transcribe(b"a", partial=True) == "Quelle heure est-il ?"
+    t._busy.acquire()
+    try:
+        assert t.transcribe(b"a", partial=True) is None
+    finally:
+        t._busy.release()

@@ -11,10 +11,12 @@ class FakeTranscriber:
     model_size = "tiny"
     ready = True
 
-    def transcribe(self, audio):
+    def transcribe(self, audio, partial=False):
         if not audio:
             raise TranscriptionError("No audio received.")
-        return f"heard {len(audio)} bytes"
+        if partial and audio == b"busy":
+            return None
+        return f"heard {len(audio)} bytes" + (" so far" if partial else "")
 
 
 async def fake_synthesize(text, voice):
@@ -82,7 +84,7 @@ def test_transcribe(fake_client):
         "/api/transcribe", files={"audio": ("rec.webm", b"12345", "audio/webm")}
     )
     assert res.status_code == 200
-    assert res.json() == {"text": "heard 5 bytes"}
+    assert res.json() == {"text": "heard 5 bytes", "skipped": False}
 
 
 def test_transcribe_empty(fake_client):
@@ -147,3 +149,19 @@ def test_health_lists_models(fake_client):
     client, _ = make_client(fake_client)
     ids = [m["id"] for m in client.get("/api/health").json()["models"]]
     assert ids == ["", "opus", "sonnet", "haiku"]
+
+
+def test_partial_transcription(fake_client):
+    client, _ = make_client(fake_client)
+    res = client.post(
+        "/api/transcribe",
+        files={"audio": ("a.webm", b"abc", "audio/webm")},
+        data={"partial": "true"},
+    )
+    assert res.json() == {"text": "heard 3 bytes so far", "skipped": False}
+    res = client.post(
+        "/api/transcribe",
+        files={"audio": ("a.webm", b"busy", "audio/webm")},
+        data={"partial": "true"},
+    )
+    assert res.json() == {"text": "", "skipped": True}
