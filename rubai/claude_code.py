@@ -77,7 +77,8 @@ class ClaudeCodeBrain:
             self.session_id = None
 
     # -------------------------------------------------------------- chat
-    def ask(self, text: str) -> str:
+    def ask(self, text: str, model: str | None = None) -> str:
+        """Ask Claude Code. `model` (opus, sonnet, haiku) overrides the default."""
         text = text.strip()
         if not text:
             raise BrainError("I didn't hear anything.")
@@ -85,12 +86,12 @@ class ClaudeCodeBrain:
             raise BrainError(INSTALL_HINT)
 
         with self._lock:
-            data = self._call(text)
+            data = self._call(text, model or self.model)
             self.session_id = data.get("session_id") or self.session_id
             self.last_model = _main_model(data) or self.last_model
             return (data.get("result") or "").strip() or "..."
 
-    def _call(self, text: str) -> dict[str, Any]:
+    def _call(self, text: str, model: str | None) -> dict[str, Any]:
         self._prepare_workdir()
         args = [
             self.executable,
@@ -110,8 +111,8 @@ class ClaudeCodeBrain:
             "--effort",
             "low",
         ]
-        if self.model:
-            args += ["--model", self.model]
+        if model:
+            args += ["--model", model]
         if self.session_id:
             args += ["--resume", self.session_id]
 

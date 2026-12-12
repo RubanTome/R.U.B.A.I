@@ -35,6 +35,15 @@ really ambiguous. Use your tools when they help."""
 MAX_TOOL_ROUNDS = 5
 DEFAULT_API_MODEL = "claude-opus-5-5"
 
+# Models the user can pick in the app. "" = the backend's default model.
+# Claude Code understands these aliases directly; the API needs full IDs.
+MODEL_CHOICES = {"": "Default", "opus": "Opus", "sonnet": "Sonnet", "haiku": "Haiku"}
+API_MODEL_IDS = {
+    "opus": "claude-opus-5-5",
+    "sonnet": "claude-sonnet-5-5",
+    "haiku": "claude-haiku-5-5",
+}
+
 
 class BrainError(Exception):
     """A readable error to show to the user."""
@@ -75,8 +84,11 @@ class ApiBrain:
         with self._lock:
             self.history.clear()
 
-    def ask(self, text: str) -> str:
-        """Send the user's text to Claude and return its answer."""
+    def ask(self, text: str, model: str | None = None) -> str:
+        """Send the user's text to Claude and return its answer.
+
+        `model` is an optional choice from MODEL_CHOICES for this question.
+        """
         text = text.strip()
         if not text:
             raise BrainError("I didn't hear anything.")
@@ -85,7 +97,7 @@ class ApiBrain:
             checkpoint = len(self.history)
             self.history.append({"role": "user", "content": text})
             try:
-                return self._run()
+                return self._run(API_MODEL_IDS.get(model or "", self.model))
             except BrainError:
                 del self.history[checkpoint:]
                 raise
@@ -113,21 +125,22 @@ class ApiBrain:
                     "(ANTHROPIC_API_KEY=...)."
                 ) from e
 
-    def _run(self) -> str:
+    def _run(self, model: str) -> str:
         tools = skills.tool_definitions()
         for _ in range(MAX_TOOL_ROUNDS):
             request: dict[str, Any] = {
-                "model": self.model,
+                "model": model,
                 "max_tokens": 16000,
                 "system": SYSTEM_PROMPT,
                 "messages": self.history,
                 # Low effort: fast answers, ideal for a spoken conversation.
                 "output_config": {"effort": "low"},
-                # If a safety filter declines the request, the API automatically
-                # retries it on a suitable fallback model.
-                "betas": ["server-side-fallback-2026-07-01"],
-                "fallbacks": "default",
             }
+            if "haiku" not in model:
+                # If a safety filter declines the request, the API automatically
+                # retries it on a suitable fallback model (not offered for Haiku).
+                request["betas"] = ["server-side-fallback-2026-07-01"]
+                request["fallbacks"] = "default"
             if tools:
                 request["tools"] = tools
 
@@ -136,7 +149,7 @@ class ApiBrain:
             if response.stop_reason == "refusal":
                 raise BrainError("Sorry, I can't help with that request.")
 
-            self.last_model = getattr(response, "model", None) or self.model
+            self.last_model = getattr(response, "model", None) or model
 
             # Send the content back unchanged (thinking blocks included) so
             # Claude keeps track of the conversation.
