@@ -799,7 +799,7 @@
       providerSelect.append(opt);
     }
     providerSelect.disabled = list.length < 2;
-    providerSelect.value = h.provider || list[0].id;
+    providerSelect.value = list.some((p) => p.id === h.provider) ? h.provider : list[0].id;
     const active = list.find((p) => p.id === providerSelect.value);
     $("provider-hint").textContent = active && active.ready === false && active.hint ? active.hint : "";
   }
