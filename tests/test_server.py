@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from rubai.brain import ApiBrain as Brain
 from rubai.server import create_app
 from rubai.stt import TranscriptionError
+from rubai.tts import SpeechError
 from tests.conftest import response, text_block
 
 
@@ -16,9 +17,17 @@ class FakeTranscriber:
         return f"heard {len(audio)} bytes"
 
 
+async def fake_synthesize(text, voice):
+    if voice == "fr-CA-SylvieNeural":
+        raise SpeechError("offline")
+    return f"mp3:{voice}:{text}".encode()
+
+
 def make_client(fake_client, *responses):
     brain = Brain(client=fake_client(*responses))
-    return TestClient(create_app(brain, FakeTranscriber())), brain
+    app = create_app(brain, FakeTranscriber())
+    app.state.synthesize = fake_synthesize
+    return TestClient(app), brain
 
 
 def test_health(fake_client):
@@ -89,6 +98,37 @@ def test_health_reports_speech_settings(fake_client):
     data = client.get("/api/health").json()
     assert data["stt"] in ("auto", "local", "browser")
     assert data["whisper_model"] == "tiny"
+
+
+def test_speak_returns_mp3(fake_client):
+    client, _ = make_client(fake_client)
+    res = client.post(
+        "/api/speak", json={"text": "Bonjour", "voice": "fr-FR-HenriNeural"}
+    )
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "audio/mpeg"
+    assert res.content == b"mp3:fr-FR-HenriNeural:Bonjour"
+
+
+def test_speak_rejects_unknown_voices(fake_client):
+    client, _ = make_client(fake_client)
+    res = client.post("/api/speak", json={"text": "Bonjour", "voice": "evil"})
+    assert res.status_code == 400
+
+
+def test_speak_reports_service_errors(fake_client):
+    client, _ = make_client(fake_client)
+    res = client.post(
+        "/api/speak", json={"text": "Bonjour", "voice": "fr-CA-SylvieNeural"}
+    )
+    assert res.status_code == 503
+
+
+def test_health_lists_voices(fake_client):
+    client, _ = make_client(fake_client)
+    data = client.get("/api/health").json()
+    assert data["default_voice"]
+    assert any(v["gender"] == "male" for v in data["voices"])
 
 
 def test_chat_with_a_model_choice(fake_client):

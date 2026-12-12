@@ -3,6 +3,7 @@
 - GET  /            -> the user interface (web/ folder)
 - POST /api/transcribe -> audio recording -> text (local Whisper)
 - POST /api/chat    -> send text to Claude, return its answer
+- POST /api/speak   -> text -> MP3 spoken by a neural voice
 - POST /api/reset   -> clear the conversation
 - GET  /api/health  -> app status (backend, ready, model, language, skills)
 """
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -22,6 +23,7 @@ from . import __version__, skills
 from .brain import MODEL_CHOICES, BrainError, create_brain
 from .config import settings
 from .stt import Transcriber, TranscriptionError
+from .tts import SpeechError, default_voice, is_known_voice, synthesize, voices_for
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -41,6 +43,11 @@ class TranscribeResponse(BaseModel):
     text: str
 
 
+class SpeakRequest(BaseModel):
+    text: str = Field(..., max_length=5000)
+    voice: str | None = None
+
+
 def create_app(brain: Any | None = None, transcriber: Any | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -53,6 +60,7 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
     app = FastAPI(title="R.U.B.A.I", version=__version__, lifespan=lifespan)
     app.state.brain = brain or create_brain()
     app.state.transcriber = transcriber or Transcriber()
+    app.state.synthesize = synthesize
 
     @app.get("/api/health")
     def health() -> dict:
@@ -69,6 +77,8 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
             "stt": settings.stt,
             "whisper_model": app.state.transcriber.model_size,
             "whisper_ready": app.state.transcriber.ready,
+            "voices": voices_for(),
+            "default_voice": default_voice(),
             "skills": [s.name for s in skills.all_skills()],
         }
 
@@ -93,6 +103,17 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
         except TranscriptionError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         return TranscribeResponse(text=text)
+
+    @app.post("/api/speak")
+    async def speak(req: SpeakRequest) -> Response:
+        voice = req.voice or default_voice()
+        if not is_known_voice(voice):
+            raise HTTPException(status_code=400, detail=f"Unknown voice {voice!r}.")
+        try:
+            audio = await app.state.synthesize(req.text, voice)
+        except SpeechError as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e
+        return Response(content=audio, media_type="audio/mpeg")
 
     @app.post("/api/reset")
     def reset() -> dict:
