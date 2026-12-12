@@ -968,9 +968,17 @@ function runSearch() {
     if (at >= 0) hits.push([at === 0 ? 0 : 1, -n.degree, i]);
   });
   hits.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
-  S.matches = new Set(hits.map((h) => h[2]));
+  showResults(
+    hits.map((h) => h[2]),
+    `No note called "${search.value.trim()}"`,
+  );
+}
+
+// Lights up these notes and lists the first ones under the search field.
+function showResults(indices, emptyText) {
+  S.matches = new Set(indices);
   if (S.selected >= 0) select(-1, { keepCamera: true });
-  resultItems = hits.slice(0, 8).map((h) => h[2]);
+  resultItems = indices.slice(0, 8);
   active = resultItems.length ? 0 : -1;
   results.replaceChildren(
     ...(resultItems.length
@@ -985,7 +993,7 @@ function runSearch() {
           });
           return li;
         })
-      : [el("li", { className: "empty" }, `No note called "${search.value.trim()}"`)]),
+      : [el("li", { className: "empty" }, emptyText)]),
   );
   highlightResult();
   results.hidden = false;
@@ -1152,14 +1160,26 @@ async function start(firstTime = true) {
 // Used by brain-voice.js and common.js: "find Lab 7 DNS in the brain" opens
 // this page and flies to the note. Right after loading, the neurons are
 // still moving: the camera waits until they settle.
-let pendingFocus = null;
+const waiting = [];
 
-function applyFocus({ id, query }) {
+function whenSettled(fn) {
+  waiting.push(fn);
+}
+
+function applyFocus({ id, focus, query, candidates }) {
+  id = id || focus;
   $("setup").hidden = true;
   const i = id ? S.byId.get(id) : undefined;
   if (i !== undefined) {
     clearSearch();
     select(i);
+  } else if (candidates?.length) {
+    // R.U.B.A.I hesitates: light up the notes it thinks of, best first.
+    search.value = query || "";
+    showResults(
+      candidates.map((c) => S.byId.get(c)).filter((k) => k !== undefined),
+      "No matching note",
+    );
   } else if (query) {
     search.value = query;
     runSearch();
@@ -1167,13 +1187,28 @@ function applyFocus({ id, query }) {
 }
 
 window.rubaiBrain = {
-  focus(id, query) {
-    pendingFocus = { id, query };
-  },
-  search(query) {
-    pendingFocus = { query };
-  },
+  focus: (id, query) => whenSettled(() => applyFocus({ id, query })),
+  show: (cmd) => whenSettled(() => applyFocus(cmd)),
+  search: (query) => whenSettled(() => applyFocus({ query })),
   sync: () => refresh(),
+  view(tool, on) {
+    if (tool === "home") {
+      select(-1);
+      focusLobe(null);
+    } else if (tool === "close") {
+      select(-1);
+    } else if (tool in view) {
+      view[tool] = on;
+      applyView();
+    }
+  },
+  lobe: (id) => whenSettled(() => S.lobeIndex.has(id) && focusLobe(S.lobeIndex.get(id))),
+  // Opens the selected note in Notion; false when no note is selected.
+  openNotion() {
+    const node = S.nodes[S.selected];
+    if (!node?.url || S.graph?.sample) return false;
+    return !!window.open(node.url, "_blank", "noopener");
+  },
 };
 
 // ------------------------------------------------------------------ loop
@@ -1199,9 +1234,9 @@ function frame(now) {
   const time = timer.getElapsed();
   if (!S.graph) return;
 
-  if (pendingFocus && (S.alpha <= 0.01 || now - S.born > 8000)) {
-    applyFocus(pendingFocus);
-    pendingFocus = null;
+  // Right after loading the neurons still move: voice commands wait.
+  if (waiting.length && (S.alpha <= 0.01 || now - S.born > 8000)) {
+    waiting.splice(0).forEach((fn) => fn());
   }
 
   if (S.alpha > 0.01) {

@@ -16,6 +16,12 @@ text field works too.
 | "Utilise Ollama" / "Passe sur Claude Code"                | changes the brain (provider)                   |
 | "Nouvelle conversation" / "Ouvre la conversation sur les vacances" | conversations                         |
 | "Sauvegarde cette conversation" / "Efface la conversation" / "Mode privé" | saving, clearing, off the record |
+| "Renomme la conversation en Voyage" / "Range-la dans le dossier École" / "Crée un dossier Projets" | organise conversations |
+| "Supprime cette conversation" | asks "are you sure?" and waits for "oui" |
+| "Utilise Whisper" / "Reconnaissance du navigateur" | speech recognition mode |
+| "Arrête de lire les réponses" / "Lis les réponses à voix haute" | reading answers aloud |
+| "Cache les noms" / "Arrête la rotation" / "Affiche le halo" / "Montre tout le cerveau" / "Ferme la note" | Brain view tools |
+| "Zoome sur le lobe Réseaux" / "Ouvre-la dans Notion" | Brain lobes, open the selected note in Notion |
 
 ## Why it costs (almost) no tokens
 
@@ -32,8 +38,23 @@ Commands are handled in three layers, cheapest first (`rubai/app_control.py`):
    including small local models (Ollama) without tool support. Other
    questions do not get the hint.
 3. **The actions never need the AI either.** Finding a note searches the
-   local copy of your Notion notes (`~/.rubai/notion_brain.json`), tolerant to
-   spoken numbers ("labo sept") and small recognition mistakes.
+   local copy of your Notion notes (`~/.rubai/notion_brain.json`).
+
+## Finding a note, even when the sentence is badly heard
+
+- Only the subject is kept: "va chercher dans brain le labo 7 D N S" becomes
+  `labo 7 dns` (command words dropped, spelled letters joined, spoken
+  numbers and common mishearings like "set" for "sept" turned into digits).
+- Every note gets a score: a word in its title counts 1, a near match 0.6, a
+  word only in its parent pages or first lines 0.5.
+- **A clear winner** opens at once (0 token).
+- **Several candidates** (two "Labo 7" pages, or a badly heard name): the AI
+  gets only the sentence and up to 10 short titles, and answers
+  `ACT pick <n>`. That is a few hundred tokens, once. Without an AI, R.U.B.A.I
+  lights up the candidates and asks aloud "Labo 7 DNS or Labo 7 notes?"; you
+  answer "le deuxième", "le dernier" or "celui avec DNS" (0 token).
+
+Deleting a conversation also asks first, and waits for a spoken "oui".
 
 Before this, such a sentence went to Claude (a full call with its context,
 several thousand tokens with Claude Code) and Claude answered that it had no

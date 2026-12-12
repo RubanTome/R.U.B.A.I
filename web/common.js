@@ -78,7 +78,8 @@
         handler(cmd);
         continue;
       }
-      goTo(cmd.do === "brain" || cmd.do === "brain_sync" ? "/brain" : home, reply, list.slice(i));
+      const brainCommand = cmd.do.startsWith("brain") || cmd.do === "open_notion";
+      goTo(brainCommand ? "/brain" : home, reply, list.slice(i));
       return true;
     }
     return false;

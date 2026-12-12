@@ -1306,7 +1306,24 @@
     off_record: () => goEphemeral(),
     save_chat: () => saveEphemeral().catch(fail),
     clear_chat: () => clearEphemeral(),
+    stt: (cmd) => {
+      sttSelect.value = cmd.value;
+      localStorage.setItem("rubai.stt", cmd.value);
+      applySttChoice();
+    },
+    read_aloud: (cmd) => {
+      voiceToggle.checked = cmd.on;
+      localStorage.setItem("rubai.readAloud", cmd.on ? "on" : "off");
+    },
+    // A conversation renamed, moved or deleted, or a folder created, by voice:
+    // refreshLibrary also updates the title or leaves a deleted conversation.
+    library: () => refreshLibrary(),
+    deleted_chat: () => refreshLibrary(),
   };
+  voiceToggle.checked = localStorage.getItem("rubai.readAloud") !== "off";
+  voiceToggle.addEventListener("change", () =>
+    localStorage.setItem("rubai.readAloud", voiceToggle.checked ? "on" : "off"),
+  );
 
   // ------------------------------------------------------------ startup
   savingToggle.checked = saving;
