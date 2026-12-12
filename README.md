@@ -127,6 +127,17 @@ Good to know about the subscription mode:
 - Your subscription is personal: use it for yourself, don't expose R.U.B.A.I
   to other people.
 
+## Token counter
+
+Under the reactor, R.U.B.A.I shows the tokens Claude uses, live while it
+answers (in amber), then the final count (in cyan):
+
+- **Answer**: all the tokens of the last answer;
+- **in**: what Claude read, including the part re-read from the cache (the
+  instructions and the earlier conversation, much lighter on your limits);
+- **out**: what Claude wrote (its answer, its thinking and its tool calls);
+- **Session**: the total since the last "New conversation".
+
 ## Your connected apps (Notion, Gmail, Calendar...)
 
 In subscription mode, R.U.B.A.I can use the same apps as your Claude Code:

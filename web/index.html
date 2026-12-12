@@ -48,6 +48,11 @@
       </button>
       <p id="status" class="status">Hold <kbd>Space</kbd> or press <kbd>Enter</kbd> to talk</p>
       <p id="live" class="live"></p>
+      <div id="tokens" class="tokens" title="Tokens used by Claude: input (new + read from cache) and output. The session total resets with New conversation.">
+        <span>Answer <b id="tok-answer">0</b> tokens</span>
+        <span class="tok-detail">in <b id="tok-in">0</b> <small>(cache <span id="tok-cache">0</span>)</small> · out <b id="tok-out">0</b></span>
+        <span>Session <b id="tok-session">0</b></span>
+      </div>
     </section>
 
     <section id="log" class="log" aria-live="polite"></section>

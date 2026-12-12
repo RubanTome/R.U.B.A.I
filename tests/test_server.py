@@ -54,7 +54,10 @@ def test_chat(fake_client):
     client, _ = make_client(fake_client, response([text_block("Hello Ruben")]))
     res = client.post("/api/chat", json={"text": "Hi"})
     assert res.status_code == 200
-    assert res.json() == {"reply": "Hello Ruben", "model": "claude-opus-5-5"}
+    data = res.json()
+    assert data["reply"] == "Hello Ruben"
+    assert data["model"] == "claude-opus-5-5"
+    assert data["usage"]["total"] == 0  # the fake response reports no usage
 
 
 def test_empty_chat(fake_client):
@@ -165,3 +168,48 @@ def test_partial_transcription(fake_client):
         data={"partial": "true"},
     )
     assert res.json() == {"text": "", "skipped": True}
+
+
+def read_events(res):
+    import json
+
+    return [
+        json.loads(line[len("data: ") :])
+        for line in res.text.splitlines()
+        if line.startswith("data: ")
+    ]
+
+
+def test_chat_stream_sends_usage_then_the_answer(fake_client):
+    from types import SimpleNamespace
+
+    answer = response([text_block("Bonjour")])
+    answer.usage = SimpleNamespace(input_tokens=7, output_tokens=3)
+    client, _ = make_client(fake_client, answer)
+    res = client.post("/api/chat/stream", json={"text": "Salut"})
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("text/event-stream")
+    events = read_events(res)
+    assert events[0] == {
+        "type": "usage",
+        "usage": {
+            "input": 7,
+            "cache_read": 0,
+            "cache_write": 0,
+            "output": 3,
+            "total": 10,
+        },
+    }
+    done = events[-1]
+    assert done["type"] == "done"
+    assert done["reply"] == "Bonjour"
+    assert done["session_usage"]["total"] == 10
+    assert client.get("/api/health").json()["session_usage"]["total"] == 10
+
+
+def test_chat_stream_errors(fake_client):
+    client, _ = make_client(fake_client)
+    events = read_events(client.post("/api/chat/stream", json={"text": "  "}))
+    assert events == [{"type": "error", "detail": "I didn't hear anything."}]
+    res = client.post("/api/chat/stream", json={"text": "Hi", "model": "gpt"})
+    assert res.status_code == 400

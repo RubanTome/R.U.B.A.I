@@ -17,6 +17,7 @@ import anthropic
 
 from . import skills
 from .config import settings
+from .usage import Usage
 
 SYSTEM_PROMPT = """You are R.U.B.A.I, a personal assistant inspired by J.A.R.V.I.S.
 Your tone is warm, sharp and a little witty.
@@ -59,6 +60,10 @@ class ApiBrain:
         self.model = model or settings.model or DEFAULT_API_MODEL
         self.history: list[dict[str, Any]] = []
         self.last_model: str | None = None
+        # Tokens of the last answer, and of the whole conversation.
+        self.last_usage = Usage()
+        self.session_usage = Usage()
+        self._on_event: Any = None
         self._lock = threading.Lock()
 
     def status(self) -> tuple[bool, str | None]:
@@ -83,11 +88,13 @@ class ApiBrain:
     def reset(self) -> None:
         with self._lock:
             self.history.clear()
+            self.session_usage = Usage()
 
-    def ask(self, text: str, model: str | None = None) -> str:
+    def ask(self, text: str, model: str | None = None, on_event: Any = None) -> str:
         """Send the user's text to Claude and return its answer.
 
         `model` is an optional choice from MODEL_CHOICES for this question.
+        on_event, if given, receives the token counts after each tool round.
         """
         text = text.strip()
         if not text:
@@ -96,6 +103,8 @@ class ApiBrain:
         with self._lock:
             checkpoint = len(self.history)
             self.history.append({"role": "user", "content": text})
+            self.last_usage = Usage()
+            self._on_event = on_event
             try:
                 return self._run(API_MODEL_IDS.get(model or "", self.model))
             except BrainError:
@@ -145,6 +154,7 @@ class ApiBrain:
                 request["tools"] = tools
 
             response = self.client.beta.messages.create(**request)
+            self._count(getattr(response, "usage", None))
 
             if response.stop_reason == "refusal":
                 raise BrainError("Sorry, I can't help with that request.")
@@ -163,6 +173,13 @@ class ApiBrain:
             )
 
         raise BrainError("I got lost in my tools, could you rephrase?")
+
+    def _count(self, usage: Any) -> None:
+        step = Usage.from_api(usage)
+        self.last_usage = self.last_usage + step
+        self.session_usage = self.session_usage + step
+        if self._on_event:
+            self._on_event({"type": "usage", "usage": self.last_usage.to_dict()})
 
     @staticmethod
     def _run_tools(content: list[Any]) -> list[dict[str, Any]]:

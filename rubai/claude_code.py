@@ -21,12 +21,63 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from . import permissions
 from .brain import SYSTEM_PROMPT, BrainError
 from .config import settings
+from .usage import Usage, UsageMeter
+
+# Called with {"type": "usage", "usage": {...}} while Claude answers.
+EventCallback = Callable[[dict[str, Any]], None]
+# Live token counts are sent at most this often (seconds).
+USAGE_EVENT_INTERVAL = 0.15
+
+
+def run_streaming(
+    args: list[str],
+    *,
+    input: str,  # noqa: A002 - same name as subprocess.run
+    cwd: Path,
+    env: dict[str, str],
+    timeout: float,
+    on_line: Callable[[str], None],
+) -> SimpleNamespace:
+    """Run a command, give each line of its output to on_line as it arrives."""
+    proc = subprocess.Popen(
+        args,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        cwd=cwd,
+        env=env,
+    )
+    timer = threading.Timer(timeout, proc.kill)
+    timer.start()
+    try:
+        # Read stderr in the background so a chatty process can't block.
+        stderr: list[str] = []
+        reader = threading.Thread(target=lambda: stderr.append(proc.stderr.read()))
+        reader.start()
+        proc.stdin.write(input)
+        proc.stdin.close()
+        for line in proc.stdout:
+            on_line(line)
+        proc.wait()
+        reader.join()
+    finally:
+        timed_out = not timer.is_alive() and proc.returncode not in (0, None)
+        timer.cancel()
+    if timed_out:
+        raise subprocess.TimeoutExpired(args, timeout)
+    return SimpleNamespace(returncode=proc.returncode, stderr="".join(stderr))
+
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -61,7 +112,7 @@ class ClaudeCodeBrain:
         executable: str | None = None,
         model: str | None = None,
         workdir: Path | None = None,
-        runner: Any = subprocess.run,
+        runner: Any = run_streaming,
         timeout: float = 180,
     ):
         self.executable = executable or shutil.which("claude")
@@ -71,6 +122,9 @@ class ClaudeCodeBrain:
         self.session_id: str | None = None
         # The model that actually answered last (reported by Claude Code).
         self.last_model: str | None = None
+        # Tokens of the last answer, and of the whole conversation.
+        self.last_usage = Usage()
+        self.session_usage = Usage()
         self._runner = runner
         self._timeout = timeout
         self._lock = threading.Lock()
@@ -88,10 +142,19 @@ class ClaudeCodeBrain:
     def reset(self) -> None:
         with self._lock:
             self.session_id = None
+            self.session_usage = Usage()
 
     # -------------------------------------------------------------- chat
-    def ask(self, text: str, model: str | None = None) -> str:
-        """Ask Claude Code. `model` (opus, sonnet, haiku) overrides the default."""
+    def ask(
+        self,
+        text: str,
+        model: str | None = None,
+        on_event: EventCallback | None = None,
+    ) -> str:
+        """Ask Claude Code. `model` (opus, sonnet, haiku) overrides the default.
+
+        on_event, if given, receives the token counts live while Claude answers.
+        """
         text = text.strip()
         if not text:
             raise BrainError("I didn't hear anything.")
@@ -102,19 +165,27 @@ class ClaudeCodeBrain:
             self._prepare_workdir()
             permissions.start_turn(text, self.workdir)
             try:
-                data = self._call(text, model or self.model)
+                data = self._call(text, model or self.model, on_event)
             finally:
                 permissions.end_turn(self.workdir)
+            self.last_usage = Usage.from_api(data.get("usage"))
+            self.session_usage = self.session_usage + self.last_usage
             self.session_id = data.get("session_id") or self.session_id
             self.last_model = _main_model(data) or self.last_model
             return (data.get("result") or "").strip() or "..."
 
-    def _call(self, text: str, model: str | None) -> dict[str, Any]:
+    def _call(
+        self, text: str, model: str | None, on_event: EventCallback | None = None
+    ) -> dict[str, Any]:
         args = [
             self.executable,
             "-p",
+            # One JSON event per line, including partial messages: the token
+            # counts can be shown while Claude is still answering.
             "--output-format",
-            "json",
+            "stream-json",
+            "--verbose",
+            "--include-partial-messages",
             "--system-prompt-file",
             str(self.workdir / "system-prompt.txt"),
             # No built-in tools (shell, files, web).
@@ -139,31 +210,52 @@ class ClaudeCodeBrain:
             args += ["--resume", self.session_id]
 
         env = {k: v for k, v in os.environ.items() if k not in API_BILLING_VARS}
+        meter = UsageMeter()
+        result: dict[str, Any] = {}
+        other_output: list[str] = []
+        last_sent = 0.0
+
+        def on_line(line: str) -> None:
+            nonlocal result, last_sent
+            line = line.strip()
+            if not line:
+                return
+            try:
+                message = json.loads(line)
+            except json.JSONDecodeError:
+                other_output.append(line)
+                return
+            if not isinstance(message, dict):
+                return
+            if message.get("type") == "result" or "is_error" in message:
+                result = message
+            elif message.get("type") == "stream_event":
+                changed = meter.feed(message.get("event") or {})
+                now = time.monotonic()
+                if changed and on_event and now - last_sent >= USAGE_EVENT_INTERVAL:
+                    last_sent = now
+                    on_event({"type": "usage", "usage": meter.usage.to_dict()})
+
         try:
             proc = self._runner(
                 args,
                 input=text,  # sent on stdin: no quoting issues on Windows
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
                 cwd=self.workdir,
                 env=env,
                 timeout=self._timeout,
+                on_line=on_line,
             )
         except subprocess.TimeoutExpired as e:
             raise BrainError("Claude took too long to answer, try again.") from e
         except OSError as e:
             raise BrainError(f"Could not start Claude Code ({e}).") from e
 
-        try:
-            data = json.loads(proc.stdout)
-        except (json.JSONDecodeError, TypeError):
-            detail = (proc.stderr or proc.stdout or "").strip()
+        if not result:
+            detail = (proc.stderr or "\n".join(other_output) or "").strip()
             if "login" in detail.lower() or "auth" in detail.lower():
-                raise BrainError(LOGIN_HINT) from None
-            raise BrainError(
-                f"Claude Code error: {detail[:300] or 'no output'}"
-            ) from None
+                raise BrainError(LOGIN_HINT)
+            raise BrainError(f"Claude Code error: {detail[:300] or 'no output'}")
+        data = result
 
         if data.get("is_error"):
             message = str(data.get("result") or data.get("subtype") or "unknown error")
