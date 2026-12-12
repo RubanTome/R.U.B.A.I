@@ -12,8 +12,13 @@ shows the answer and reads it aloud.
 
 - **Python 3.11 or newer** ([python.org](https://www.python.org/downloads/))
 - **Google Chrome** or **Microsoft Edge** (for speech recognition)
-- A **Claude API key**: create one at [console.anthropic.com](https://console.anthropic.com/settings/keys)
-  (the API is billed per use, separately from a claude.ai subscription)
+- **Claude Code**, signed in with your Claude subscription (Pro, Max...):
+  [install it](https://code.claude.com/docs/en/setup), run `claude` once in a
+  terminal and sign in with your Claude account.
+
+No API key is needed: by default R.U.B.A.I talks to Claude through Claude Code,
+so your questions count against your plan's usage limits and nothing is billed
+per request.
 
 ## Run it on your computer
 
@@ -28,18 +33,32 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 # 2. Dependencies
 pip install -r requirements.txt
 
-# 3. Your API key
-cp .env.example .env             # Windows: copy .env.example .env
-#    then open .env and paste your key after ANTHROPIC_API_KEY=
-
-# 4. Go
+# 3. Go
 python -m rubai
 ```
 
 Then open **http://localhost:8000** in Chrome and allow the microphone.
 
-The assistant listens in French by default. Set `RUBAI_LANGUAGE` in `.env`
-(for example `en-US`) to use another language.
+The assistant listens in French by default. To change settings, copy
+`.env.example` to `.env` and edit it (for example `RUBAI_LANGUAGE=en-US`).
+
+## Two ways to reach Claude
+
+| `RUBAI_BACKEND` | How it works | Cost | Where it runs |
+|---|---|---|---|
+| `subscription` (default) | Runs `claude -p` (Claude Code) on your computer | Included in your Claude plan, within its usage limits | Any computer where Claude Code is installed and signed in |
+| `api` | Calls the Claude API with `ANTHROPIC_API_KEY` | Billed per request ([console.anthropic.com](https://console.anthropic.com/settings/keys)) | Anywhere, including Docker on a server |
+
+Good to know about the subscription mode:
+
+- Every question uses your plan's usage, like chatting on claude.ai. On Pro,
+  heavy use can hit the usage limit; R.U.B.A.I then shows the message and you
+  wait for the limit to reset.
+- Each answer starts a Claude Code process, which adds a few seconds of delay.
+- Claude Code's own tools (files, terminal, web) are turned off. Claude only
+  gets R.U.B.A.I skills, served through MCP.
+- Your subscription is personal: use it for yourself, don't expose R.U.B.A.I
+  to other people.
 
 ## Usage
 
@@ -56,10 +75,13 @@ orange = speaking.
 
 ## Run it on a home server (Docker)
 
+The Docker image uses the `api` backend, because the subscription mode needs
+Claude Code signed in on the same machine.
+
 ```bash
 git clone https://github.com/RubanTome/R.U.B.A.I.git
 cd R.U.B.A.I
-cp .env.example .env    # and put your key in it
+cp .env.example .env    # set ANTHROPIC_API_KEY in it
 docker compose up -d --build
 ```
 
@@ -76,7 +98,7 @@ then open http://localhost:8000. (Later: HTTPS with Tailscale or Caddy.)
 
 ```bash
 pip install -r requirements-dev.txt
-pytest          # tests don't need an API key
+pytest          # tests need neither Claude Code nor an API key
 ```
 
 Git workflow:

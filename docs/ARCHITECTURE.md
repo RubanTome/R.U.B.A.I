@@ -31,8 +31,9 @@ install), a **single brain** that keeps track of the conversation, and
 | Interface | Plain **web page** (HTML/CSS/JS, no framework) | Nothing to build. Opens on a laptop, a phone, or from a home server. |
 | Speech-to-text | Browser **Web Speech API** (Chrome / Edge) | Free, instant, zero install. |
 | Voice | Browser **speechSynthesis** | Same. |
-| Brain | **Claude Opus 5.5** through the `anthropic` SDK | API key in `.env`, never in the code or the browser. |
-| Deployment | `python -m rubai` locally, or **Docker** on a server | Same code in both cases. |
+| Brain | **Claude Code** (`claude -p`) signed in with the user's Claude plan; optional **Claude API** backend (`anthropic` SDK, Claude Opus 5.5) | No per-request billing by default. The API backend is there for servers. |
+| Skills | Python functions, served to Claude Code over **MCP** and passed directly as tools to the API | A skill is written once and works with both backends. |
+| Deployment | `python -m rubai` locally (subscription), or **Docker** on a server (API) | Same code in both cases. |
 
 Why not Rust? It is great for performance, but here the time is spent waiting
 for Claude, not computing. Python lets us move much faster.
@@ -42,11 +43,13 @@ for Claude, not computing. Python lets us move much faster.
 ```
 rubai/
   config.py        environment variables (.env)
-  brain.py         conversation with Claude + tool loop
+  brain.py         API backend (conversation + tool loop) and backend selection
+  claude_code.py   subscription backend (runs `claude -p`, resumes the session)
   server.py        HTTP API + serves the interface
   skills/          skills Claude can use
     __init__.py    the registry (@skill)
     clock.py       example: current date and time
+    mcp_server.py  serves the skills to Claude Code over MCP
 web/               the interface (index.html, style.css, app.js)
 tests/             automated tests (pytest), no API key needed
 ```
@@ -55,9 +58,12 @@ How a question flows:
 
 1. `app.js`: Space held → the browser transcribes the voice live.
 2. Space released → `POST /api/chat {"text": "..."}`.
-3. `brain.py` sends the history to Claude along with the list of skills.
-4. If Claude asks for a skill, `brain.py` runs it, sends back the result, and loops.
-5. The final answer goes back to the browser, is displayed and read aloud.
+3. Subscription backend: `claude_code.py` runs `claude -p`, resuming the same
+   Claude Code session so Claude remembers the conversation. Claude Code starts
+   the R.U.B.A.I MCP server and calls skills when it needs them.
+   API backend: `brain.py` sends the history and the skills to the Claude API,
+   runs the skills Claude asks for, and loops.
+4. The final answer goes back to the browser, is displayed and read aloud.
 
 ## Plugging in what comes next
 
@@ -84,7 +90,7 @@ Then add `from . import notion` at the bottom of `skills/__init__.py`.
 
 | Next step | How |
 |---|---|
-| **Notion notes** | A `notion.py` skill using the official Notion API (integration token in `.env`), or the Notion MCP server. |
+| **Notion notes** | A `notion.py` skill using the official Notion API (integration token in `.env`), or the official Notion MCP server added to the MCP config. |
 | **Email** | A `mail.py` skill using the Gmail API (OAuth) or IMAP. Start read-only; sending will always require confirmation. |
 | **Webcam / gestures** | In the browser: `getUserMedia` + MediaPipe (hand and face tracking) in `app.js`, sending Claude only events ("hand raised") or a frame when asked a visual question. |
 | **Wake word** ("Rubai?") | Replace push-to-talk with keyword spotting (openWakeWord / Porcupine). |
