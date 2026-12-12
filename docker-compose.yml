@@ -1,0 +1,10 @@
+# Run on your home server:  docker compose up -d --build
+# Uses the API backend (needs ANTHROPIC_API_KEY in .env), see README.
+services:
+  rubai:
+    build: .
+    container_name: rubai
+    env_file: .env
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
