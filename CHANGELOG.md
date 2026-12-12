@@ -1,5 +1,5 @@
 # Changelog
 
-Toutes les modifications notables de ce projet sont documentées dans ce fichier.
+All notable changes to this project are documented in this file.
 
-Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet respecte le [versionnage sémantique](https://semver.org/lang/fr/). Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) à partir des messages de commit ([Conventional Commits](https://www.conventionalcommits.org/fr/v1.0.0/)) : ne le modifie pas à la main.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/). This file is updated automatically by [release-please](https://github.com/googleapis/release-please) from commit messages ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)): do not edit it by hand.

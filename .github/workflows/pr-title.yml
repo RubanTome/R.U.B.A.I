@@ -1,8 +1,8 @@
-name: Titre de PR
+name: PR title
 
-# Vérifie que le titre de la PR suit Conventional Commits.
-# C'est ce titre qui devient le message du commit dans main (Squash and merge)
-# et qui permet à release-please de calculer la prochaine version.
+# Checks that the PR title follows Conventional Commits.
+# The title becomes the commit message on main (Squash and merge)
+# and lets release-please compute the next version.
 
 on:
   pull_request_target:
@@ -35,5 +35,5 @@ jobs:
           requireScope: false
           subjectPattern: ^(?![A-Z]).+$
           subjectPatternError: |
-            La description « {subject} » du titre de la PR doit commencer par une minuscule.
-            Exemple : « feat(voix): ajoute le mot d'activation ».
+            The subject "{subject}" of the PR title must start with a lowercase letter.
+            Example: "feat(voice): add wake word detection".

@@ -22,9 +22,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Installer ruff
+      - name: Install ruff
         run: pip install ruff
-      - name: Vérifier le code
+      - name: Check code
         run: ruff check --output-format=github .
 
   test:
@@ -40,19 +40,19 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: ${{ hashFiles('requirements*.txt') != '' && 'pip' || '' }}
-      - name: Installer les dépendances
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt; fi
           pip install pytest
-      - name: Lancer les tests
+      - name: Run tests
         run: |
           if [ ! -d tests ]; then
-            echo "::notice::Aucun dossier tests/ pour l'instant, étape ignorée."
+            echo "::notice::No tests/ directory yet, skipping."
             exit 0
           fi
-          # Le code 5 de pytest signifie « aucun test collecté » : on ne le compte pas comme un échec
+          # pytest exit code 5 means "no tests collected": do not treat it as a failure
           pytest -v || [ $? -eq 5 ]
 
   docker:
@@ -60,10 +60,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Construire l'image
+      - name: Build image
         run: |
           if [ ! -f Dockerfile ]; then
-            echo "::notice::Pas de Dockerfile pour l'instant, étape ignorée."
+            echo "::notice::No Dockerfile yet, skipping."
             exit 0
           fi
           docker build -t rubai:ci .
