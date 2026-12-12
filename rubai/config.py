@@ -2,6 +2,7 @@
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -71,6 +72,10 @@ class Settings:
     # question starts a new conversation: every step re-reads the whole
     # history. 0 = never.
     session_max_tokens: int = int(os.getenv("RUBAI_SESSION_MAX_TOKENS", "25000") or 0)
+    # Folder where R.U.B.A.I keeps its data (saved conversations: rubai.db).
+    data_dir: Path = Path(
+        os.getenv("RUBAI_DATA_DIR", "").strip() or Path.home() / ".rubai"
+    ).expanduser()
     host: str = os.getenv("RUBAI_HOST", "127.0.0.1")
     port: int = int(os.getenv("RUBAI_PORT", "8000"))
 
