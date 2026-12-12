@@ -5,7 +5,7 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     RUBAI_HOST=0.0.0.0 \
     RUBAI_PORT=8000 \
-    RUBAI_BACKEND=api
+    RUBAI_PROVIDER=anthropic
 
 COPY requirements.txt .
 RUN pip install -r requirements.txt

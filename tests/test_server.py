@@ -215,3 +215,30 @@ def test_chat_stream_errors(fake_client):
     assert events == [{"type": "error", "detail": "I didn't hear anything."}]
     res = client.post("/api/chat/stream", json={"text": "Hi", "model": "gpt"})
     assert res.status_code == 400
+
+
+def test_health_lists_providers(fake_client):
+    client, _ = make_client(fake_client)
+    data = client.get("/api/health").json()
+    assert data["provider"] == "anthropic"
+    ids = [p["id"] for p in data["providers"]]
+    assert ids == ["claude-code", "anthropic", "ollama", "openai"]
+    assert [m["id"] for m in data["models"]] == ["", "opus", "sonnet", "haiku"]
+
+
+def test_switch_provider(fake_client, rubai_home):
+    client, _ = make_client(fake_client)
+    res = client.post("/api/provider", json={"provider": "claude-code"})
+    assert res.status_code == 200
+    assert res.json()["provider"] == "claude-code"
+    assert client.app.state.brain.provider == "claude-code"
+    assert "claude-code" in (rubai_home / "preferences.json").read_text()
+
+    res = client.post("/api/provider", json={"provider": "skynet"})
+    assert res.status_code == 400
+
+
+def test_chat_rejects_a_model_of_another_provider(fake_client):
+    client, _ = make_client(fake_client)
+    res = client.post("/api/chat", json={"text": "Hi", "model": "llama3.2"})
+    assert res.status_code == 400

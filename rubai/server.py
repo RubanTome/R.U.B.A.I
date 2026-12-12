@@ -7,7 +7,8 @@
 - POST /api/chat/stream -> same, as server-sent events with live token counts
 - POST /api/speak   -> text -> MP3 spoken by a neural voice
 - POST /api/reset   -> clear the conversation
-- GET  /api/health  -> app status (backend, ready, model, language, skills)
+- POST /api/provider -> switch the brain (claude-code, anthropic, ollama, openai)
+- GET  /api/health  -> app status (provider, ready, models, language, skills)
 """
 
 from __future__ import annotations
@@ -24,8 +25,8 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, skills
-from .brain import MODEL_CHOICES, BrainError, create_brain
+from . import __version__, providers, skills
+from .brain import MODEL_CHOICES, BrainError, create_brain, model_list
 from .config import settings
 from .stt import Transcriber, TranscriptionError
 from .tts import SpeechError, default_voice, is_known_voice, synthesize, voices_for
@@ -49,6 +50,11 @@ class ChatResponse(BaseModel):
     session_usage: dict[str, int] | None = None
     # Model calls for this answer (one per tool round).
     steps: int | None = None
+
+
+class ProviderRequest(BaseModel):
+    # One of providers.PROVIDERS: claude-code, anthropic, ollama, openai.
+    provider: str = Field(..., max_length=40)
 
 
 class TranscribeResponse(BaseModel):
@@ -78,13 +84,16 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
 
     @app.get("/api/health")
     def health() -> dict:
-        ready, hint = app.state.brain.status()
+        brain = app.state.brain
+        ready, hint = brain.status()
         return {
             "status": "ok",
             "version": __version__,
-            "backend": app.state.brain.backend,
-            "model": app.state.brain.model_label,
-            "models": [{"id": k, "label": v} for k, v in MODEL_CHOICES.items()],
+            "backend": brain.backend,
+            "provider": getattr(brain, "provider", brain.backend),
+            "providers": providers.provider_infos(brain),
+            "model": brain.model_label,
+            "models": brain_models(brain),
             "ready": ready,
             "setup_hint": hint,
             "language": settings.language,
@@ -102,7 +111,7 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
     @app.post("/api/chat", response_model=ChatResponse)
     def chat(req: ChatRequest) -> ChatResponse:
         try:
-            if req.model and req.model not in MODEL_CHOICES:
+            if req.model and not model_allowed(app.state.brain, req.model):
                 raise BrainError(f"Unknown model {req.model!r}.")
             reply = app.state.brain.ask(req.text, model=req.model or None)
         except BrainError as e:
@@ -126,7 +135,7 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
         several times, then {"type": "done", "reply": ...} or
         {"type": "error", "detail": ...}.
         """
-        if req.model and req.model not in MODEL_CHOICES:
+        if req.model and not model_allowed(app.state.brain, req.model):
             raise HTTPException(status_code=400, detail=f"Unknown model {req.model!r}.")
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
@@ -192,12 +201,37 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
         app.state.brain.reset()
         return {"status": "ok"}
 
+    @app.post("/api/provider")
+    def set_provider(req: ProviderRequest) -> dict:
+        """Switch the brain. The new one starts a fresh conversation."""
+        if req.provider not in providers.PROVIDERS:
+            raise HTTPException(
+                status_code=400, detail=f"Unknown provider {req.provider!r}."
+            )
+        if getattr(app.state.brain, "provider", None) != req.provider:
+            app.state.brain = providers.create_provider(req.provider)
+        providers.save_provider(req.provider)
+        return health()
+
     @app.get("/")
     def index() -> FileResponse:
         return FileResponse(WEB_DIR / "index.html")
 
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     return app
+
+
+def brain_models(brain: Any) -> list[dict[str, str]]:
+    """Models the user can pick for this brain ("" = its default)."""
+    if hasattr(brain, "models"):
+        return brain.models()
+    return model_list(MODEL_CHOICES)
+
+
+def model_allowed(brain: Any, model: str) -> bool:
+    if hasattr(brain, "accepts_model"):
+        return brain.accepts_model(model)
+    return model in {m["id"] for m in brain_models(brain)}
 
 
 app = create_app()

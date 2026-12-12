@@ -29,8 +29,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from . import permissions, routing
-from .brain import SYSTEM_PROMPT, BrainError
+from . import permissions, routing, skills
+from .brain import MODEL_CHOICES, SYSTEM_PROMPT, BrainError, model_list
 from .config import settings
 from .usage import Usage, UsageMeter
 
@@ -160,6 +160,7 @@ say it is not connected yet."""
 
 class ClaudeCodeBrain:
     backend = "subscription"
+    provider = "claude-code"
 
     def __init__(
         self,
@@ -172,7 +173,7 @@ class ClaudeCodeBrain:
         self.executable = executable or shutil.which("claude")
         # None = the default model of your Claude Code / subscription.
         self.model = model if model is not None else settings.model
-        self.workdir = Path(workdir or Path.home() / ".rubai")
+        self.workdir = Path(workdir or settings.home)
         self.session_id: str | None = None
         # The model that actually answered last (reported by Claude Code).
         self.last_model: str | None = None
@@ -204,11 +205,36 @@ class ClaudeCodeBrain:
     def model_label(self) -> str:
         return self.model or "Claude Code default"
 
+    def models(self) -> list[dict[str, str]]:
+        return model_list(MODEL_CHOICES)
+
     def reset(self) -> None:
         with self._lock:
             self.session_id = None
             self.last_context = 0
             self.session_usage = Usage()
+
+    def export_state(self) -> dict[str, Any]:
+        """The conversation (Claude Code keeps it; we only need its session id)."""
+        with self._lock:
+            return {
+                "session_id": self.session_id,
+                "connectors": sorted(self.connectors),
+            }
+
+    def import_state(self, state: dict[str, Any] | None) -> None:
+        """Continue a saved conversation (None = a new one)."""
+        state = state or {}
+        with self._lock:
+            session_id = state.get("session_id")
+            self.session_id = session_id if isinstance(session_id, str) else None
+            self.connectors = {
+                c for c in state.get("connectors") or [] if c in routing.ROUTES
+            }
+            self.last_context = 0
+            self.session_usage = Usage()
+            # A resumed conversation is not reset for being idle.
+            self._last_answer_at = time.monotonic()
 
     # -------------------------------------------------------------- chat
     def ask(
@@ -286,8 +312,10 @@ class ClaudeCodeBrain:
             # user-scope MCP servers, which Claude Code loads by itself.
             "--mcp-config",
             str(self.workdir / "mcp.json"),
+            # R.U.B.A.I skills that only read run without asking; the
+            # others go through the permission check below, like connectors.
             "--allowedTools",
-            "mcp__rubai",
+            *allowed_rubai_tools(),
             "ToolSearch",
             "--max-turns",
             str(MAX_TURNS),
@@ -422,6 +450,11 @@ class ClaudeCodeBrain:
         (self.workdir / "mcp.json").write_text(
             json.dumps(mcp_config, indent=2), encoding="utf-8"
         )
+
+
+def allowed_rubai_tools() -> list[str]:
+    """R.U.B.A.I skills Claude Code may run without asking (not confirm=True)."""
+    return [f"mcp__rubai__{s.name}" for s in skills.all_skills() if not s.confirm]
 
 
 def hidden_tools(value: str | None = None) -> list[str]:

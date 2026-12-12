@@ -2,7 +2,8 @@
 
 In subscription mode, Claude Code starts this server and can then call every
 registered skill as a tool (named mcp__rubai__<skill>). The same skills are
-used directly by the API backend, so a skill is written once for both.
+used directly by the other brains (see rubai/tools.py), so a skill is written
+once for all of them.
 
 It also serves the `approve` tool: Claude Code asks it before using a tool
 that is not allowed in advance (see rubai/permissions.py).
