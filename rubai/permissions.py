@@ -58,7 +58,9 @@ def is_read_only(tool_name: str) -> bool:
     """Guess from its name whether a tool only reads data."""
     # "mcp__claude_ai_Notion__notion-search" -> "notion-search"
     short = tool_name.rsplit("__", 1)[-1]
-    words = set(re.split(r"[^a-z]+", re.sub(r"([a-z])([A-Z])", r"\1_\2", short).lower()))
+    words = set(
+        re.split(r"[^a-z]+", re.sub(r"([a-z])([A-Z])", r"\1_\2", short).lower())
+    )
     if words & WRITE_WORDS:
         return False
     return bool(words & READ_WORDS)

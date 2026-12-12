@@ -69,7 +69,10 @@ def test_a_change_waits_for_the_users_yes(tmp_path):
 
 def test_yes_without_a_pending_action_approves_nothing(tmp_path):
     p.start_turn("oui", tmp_path)
-    assert p.decide("mcp__claude_ai_Gmail__send_message", {}, tmp_path)["behavior"] == "deny"
+    assert (
+        p.decide("mcp__claude_ai_Gmail__send_message", {}, tmp_path)["behavior"]
+        == "deny"
+    )
 
 
 def test_no_after_a_pending_action(tmp_path):
