@@ -50,6 +50,10 @@ class Settings:
         "yes",
         "on",
     }
+    # Connector tools hidden from Claude (subscription mode), as comma-separated
+    # Claude Code tool patterns. Empty = R.U.B.A.I's default list of tools a
+    # voice assistant never needs; "none" = hide nothing.
+    hidden_tools: str = os.getenv("RUBAI_HIDDEN_TOOLS", "").strip()
     host: str = os.getenv("RUBAI_HOST", "127.0.0.1")
     port: int = int(os.getenv("RUBAI_PORT", "8000"))
 

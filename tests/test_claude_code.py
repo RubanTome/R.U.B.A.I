@@ -6,7 +6,13 @@ from types import SimpleNamespace
 import pytest
 
 from rubai.brain import BrainError
-from rubai.claude_code import LOGIN_HINT, ClaudeCodeBrain, with_current_time
+from rubai.claude_code import (
+    HIDDEN_TOOLS,
+    LOGIN_HINT,
+    ClaudeCodeBrain,
+    hidden_tools,
+    with_current_time,
+)
 
 
 class FakeRunner:
@@ -301,3 +307,22 @@ def test_thinking_is_off_unless_asked(tmp_path):
     brain.thinking = True
     brain.ask("Hi")
     assert "CLAUDE_CODE_DISABLE_THINKING" not in runner.calls[1].env
+
+
+def test_useless_connector_tools_are_hidden(tmp_path):
+    brain, runner = make(tmp_path, ok("Hi"))
+    brain.ask("Hi")
+    args = runner.calls[0].args
+    hidden = args[args.index("--disallowedTools") + 1].split(",")
+    assert hidden == list(HIDDEN_TOOLS)
+    assert "mcp__*__notion-*skill*" in hidden
+    # Nothing a voice assistant uses is hidden.
+    for pattern in hidden:
+        assert "calendar-list-events" not in pattern
+        assert "search" not in pattern
+
+
+def test_hidden_tools_setting():
+    assert hidden_tools("") == list(HIDDEN_TOOLS)
+    assert hidden_tools("none") == []
+    assert hidden_tools(" mcp__a__x , mcp__b__* ") == ["mcp__a__x", "mcp__b__*"]

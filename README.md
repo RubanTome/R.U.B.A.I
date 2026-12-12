@@ -152,6 +152,9 @@ To keep answers light, R.U.B.A.I:
   meant for coding sessions;
 - gives Claude the local date and time with each question, so "what do I
   have on Monday?" needs no extra step to look up today's date;
+- hides the connector tools a voice assistant never needs (Notion admin,
+  skills, files and views, Gmail labels and spam...), whose names would
+  otherwise be re-read at every step (`RUBAI_HIDDEN_TOOLS` to change the list);
 - turns off Claude's extended thinking, which short spoken answers rarely need
   (`RUBAI_THINKING=true` turns it back on);
 - allows at most 8 steps per answer;

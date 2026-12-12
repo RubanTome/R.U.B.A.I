@@ -43,6 +43,39 @@ LEAN_ENV = {
     "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
 }
+# Connector tools a voice assistant never needs. Each tool name is listed in
+# the context at every step, even before Claude loads it: hiding these keeps
+# the list short. Patterns use Claude Code's permission syntax ("*" = any).
+HIDDEN_TOOLS = (
+    # Notion: workspace admin, skills, versions, files, views and sidebar.
+    "mcp__*__notion-*skill*",
+    "mcp__*__notion-*sidebar*",
+    "mcp__*__notion-*version*",
+    "mcp__*__notion-*suggested-edit*",
+    "mcp__*__notion-*-view",
+    "mcp__*__notion-*attachment*",
+    "mcp__*__notion-*file*",
+    "mcp__*__notion-*folder*",
+    "mcp__*__notion-*setup*",
+    "mcp__*__notion-get-tool-access",
+    "mcp__*__notion-get-groups",
+    "mcp__*__notion-create-database",
+    "mcp__*__notion-delete-databases",
+    "mcp__*__notion-update-data-source",
+    "mcp__*__notion-convert-to-meetings-database",
+    "mcp__*__notion-delete-comment",
+    "mcp__*__notion-set-comment-reaction",
+    "mcp__*__notion-update-page-favorites",
+    "mcp__*__notion-list-page-backlinks",
+    "mcp__*__notion-calendar-list-calendar-resources",
+    # Gmail: labels admin, spam, sensitive labels, attachments.
+    "mcp__*__*_sensitive_*",
+    "mcp__*__*spam*",
+    "mcp__*__create_label",
+    "mcp__*__update_label",
+    "mcp__*__delete_label",
+    "mcp__*__download_gmail_attachment",
+)
 # Live token counts are sent at most this often (seconds).
 USAGE_EVENT_INTERVAL = 0.15
 
@@ -238,6 +271,10 @@ class ClaudeCodeBrain:
             "--effort",
             "low",
         ]
+        hidden = hidden_tools()
+        if hidden:
+            # Hidden tools are not even listed by name in the context.
+            args += ["--disallowedTools", ",".join(hidden)]
         if model:
             args += ["--model", model]
         if self.session_id:
@@ -343,6 +380,16 @@ class ClaudeCodeBrain:
         (self.workdir / "mcp.json").write_text(
             json.dumps(mcp_config, indent=2), encoding="utf-8"
         )
+
+
+def hidden_tools(value: str | None = None) -> list[str]:
+    """Tool patterns hidden from Claude: RUBAI_HIDDEN_TOOLS or the default list."""
+    value = settings.hidden_tools if value is None else value.strip()
+    if not value:
+        return list(HIDDEN_TOOLS)
+    if value.lower() == "none":
+        return []
+    return [p.strip() for p in value.split(",") if p.strip()]
 
 
 def with_current_time(text: str, now: datetime | None = None) -> str:
