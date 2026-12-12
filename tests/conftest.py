@@ -5,6 +5,14 @@ from types import SimpleNamespace
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def rubai_home(tmp_path, monkeypatch):
+    """Keep R.U.B.A.I's work folder (~/.rubai) out of the user's home in tests."""
+    home = tmp_path / "rubai-home"
+    monkeypatch.setenv("RUBAI_HOME", str(home))
+    return home
+
+
 def text_block(text):
     return SimpleNamespace(type="text", text=text)
 
