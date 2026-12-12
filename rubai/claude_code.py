@@ -56,6 +56,8 @@ class ClaudeCodeBrain:
         self.model = model if model is not None else settings.model
         self.workdir = Path(workdir or Path.home() / ".rubai")
         self.session_id: str | None = None
+        # The model that actually answered last (reported by Claude Code).
+        self.last_model: str | None = None
         self._runner = runner
         self._timeout = timeout
         self._lock = threading.Lock()
@@ -85,6 +87,7 @@ class ClaudeCodeBrain:
         with self._lock:
             data = self._call(text)
             self.session_id = data.get("session_id") or self.session_id
+            self.last_model = _main_model(data) or self.last_model
             return (data.get("result") or "").strip() or "..."
 
     def _call(self, text: str) -> dict[str, Any]:
@@ -172,3 +175,16 @@ class ClaudeCodeBrain:
         (self.workdir / "mcp.json").write_text(
             json.dumps(mcp_config, indent=2), encoding="utf-8"
         )
+
+
+def _main_model(data: dict[str, Any]) -> str | None:
+    """Return the model that wrote most of the answer, from Claude Code's usage."""
+    usage = data.get("modelUsage")
+    if not isinstance(usage, dict) or not usage:
+        return None
+
+    def output_tokens(item: tuple[str, Any]) -> int:
+        stats = item[1] if isinstance(item[1], dict) else {}
+        return int(stats.get("outputTokens") or stats.get("output_tokens") or 0)
+
+    return max(usage.items(), key=output_tokens)[0]
