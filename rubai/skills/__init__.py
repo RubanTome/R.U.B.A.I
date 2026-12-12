@@ -105,7 +105,7 @@ def run_skill(name: str, arguments: dict[str, Any]) -> str:
 
 # --- Active skills ---------------------------------------------------------
 # Importing a module is enough to register its skills.
-from . import clock  # noqa: E402, F401
+from . import app, clock  # noqa: E402, F401
 
 # Next steps (not built yet):
 # from . import notion   # read / search your Notion notes
