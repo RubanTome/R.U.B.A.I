@@ -1,7 +1,7 @@
 name: 🐛 Signaler un bug
 description: Quelque chose ne fonctionne pas comme prévu
 title: "[Bug] "
-labels: ["bug", "à trier"]
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
