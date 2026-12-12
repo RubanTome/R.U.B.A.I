@@ -13,8 +13,20 @@
       <span id="model" class="model" title="Claude model that answers"></span>
     </div>
     <div class="header-actions">
+      <label class="setting" title="How your voice is turned into text">
+        Speech
+        <select id="stt-select">
+          <option value="auto">Auto</option>
+          <option value="browser">Browser (Google / Microsoft)</option>
+          <option value="local">Whisper (local)</option>
+        </select>
+      </label>
+      <label class="setting" title="Voice used to read answers">
+        Voice
+        <select id="voice-select"><option value="">Best available</option></select>
+      </label>
       <label class="toggle" title="Read answers aloud">
-        <input type="checkbox" id="voice-toggle" checked> Voice
+        <input type="checkbox" id="voice-toggle" checked> Speak
       </label>
       <button id="reset-btn" class="ghost" title="Clear the conversation">New conversation</button>
     </div>
