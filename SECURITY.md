@@ -1,32 +1,32 @@
-# Politique de sécurité
+# Security Policy
 
-R.U.B.A.I est un assistant personnel qui peut accéder à des données sensibles (mails, notes, micro, webcam, clés d'API). La sécurité est donc prise au sérieux.
+R.U.B.A.I is a personal assistant that can access sensitive data (emails, notes, microphone, webcam, API keys). Security is taken seriously.
 
-## Versions supportées
+## Supported versions
 
-Seule la dernière version publiée (voir les [Releases](https://github.com/RubanTome/R.U.B.A.I/releases)) reçoit des correctifs de sécurité.
+Only the latest published version (see [Releases](https://github.com/RubanTome/R.U.B.A.I/releases)) receives security fixes.
 
-| Version            | Supportée |
-|--------------------|-----------|
-| Dernière release   | ✅        |
-| Versions antérieures | ❌      |
+| Version           | Supported |
+|-------------------|-----------|
+| Latest release    | ✅        |
+| Older versions    | ❌        |
 
-## Signaler une vulnérabilité
+## Reporting a vulnerability
 
-**N'ouvre pas d'issue publique pour une faille de sécurité.**
+**Do not open a public issue for a security vulnerability.**
 
-Utilise le signalement privé de GitHub :
+Use GitHub's private vulnerability reporting:
 
-1. Va dans l'onglet **Security** du dépôt.
-2. Clique sur **Report a vulnerability**.
-3. Décris le problème : composant touché, étapes pour reproduire, impact possible et, si tu en as une, une piste de correction.
+1. Go to the repository's **Security** tab.
+2. Click **Report a vulnerability**.
+3. Describe the problem: affected component, steps to reproduce, potential impact and, if you have one, a suggested fix.
 
-Lien direct : https://github.com/RubanTome/R.U.B.A.I/security/advisories/new
+Direct link: https://github.com/RubanTome/R.U.B.A.I/security/advisories/new
 
-Tu recevras un accusé de réception sous 7 jours. Une fois la faille confirmée, un correctif sera préparé puis publié dans une nouvelle version, et tu seras crédité dans l'avis de sécurité si tu le souhaites.
+You will get an acknowledgement within 7 days. Once the vulnerability is confirmed, a fix will be prepared and shipped in a new release, and you will be credited in the security advisory if you wish.
 
-## Bonnes pratiques pour les contributeurs
+## Good practices for contributors
 
-- Ne committe jamais de secrets (clés d'API, tokens OAuth, fichiers `.env`). Si cela arrive, **révoque immédiatement la clé** : la supprimer dans un commit suivant ne suffit pas, elle reste dans l'historique.
-- Les enregistrements audio, captures webcam et données personnelles ne doivent jamais être ajoutés au dépôt.
-- Toute nouvelle dépendance doit venir d'une source fiable et être maintenue.
+- Never commit secrets (API keys, OAuth tokens, `.env` files). If it happens, **revoke the key immediately**: deleting it in a later commit is not enough, it stays in the Git history.
+- Audio recordings, webcam captures and personal data must never be added to the repository.
+- Any new dependency must come from a trusted source and be actively maintained.
