@@ -138,6 +138,7 @@ main {
   font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums;
 }
 .tokens b { color: var(--cyan); font-weight: 600; }
+.tokens b.dim { color: var(--muted); }
 .tokens.live-count b { color: var(--amber); }
 .live { min-height: 1.5em; color: var(--text); font-style: italic; text-align: center; margin: 0; max-width: 420px; }
 

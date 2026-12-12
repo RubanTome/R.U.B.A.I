@@ -132,11 +132,25 @@ Good to know about the subscription mode:
 Under the reactor, R.U.B.A.I shows the tokens Claude uses, live while it
 answers (in amber), then the final count (in cyan):
 
-- **Answer**: all the tokens of the last answer;
-- **in**: what Claude read, including the part re-read from the cache (the
-  instructions and the earlier conversation, much lighter on your limits);
-- **out**: what Claude wrote (its answer, its thinking and its tool calls);
+- **Answer**: all the tokens of the last answer, added up over its steps;
+- **new**: tokens read for the first time or written, which count fully
+  against your plan's limits;
+- **cache**: tokens re-read from the prompt cache (the instructions and the
+  earlier conversation), much lighter on your limits;
+- **steps**: calls to Claude for this answer. Each tool round (search your
+  calendar, then open an event...) is one more step, and each step re-reads
+  the whole context, so the totals grow quickly with the number of steps;
 - **Session**: the total since the last "New conversation".
+
+To keep answers light, R.U.B.A.I:
+
+- lets Claude Code load the tools of your connectors only when needed (tool
+  search) instead of sending all their definitions with every step;
+- leaves out your CLAUDE.md files, memory, skills and slash commands, which are
+  meant for coding sessions;
+- allows at most 8 steps per answer;
+- starts a new conversation after 30 minutes without a question
+  (`RUBAI_SESSION_IDLE_MINUTES`, 0 = never), so an old history is not re-read.
 
 ## Your connected apps (Notion, Gmail, Calendar...)
 

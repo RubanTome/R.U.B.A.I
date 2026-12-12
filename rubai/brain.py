@@ -63,6 +63,8 @@ class ApiBrain:
         # Tokens of the last answer, and of the whole conversation.
         self.last_usage = Usage()
         self.session_usage = Usage()
+        # Number of model calls (steps) of the last answer.
+        self.last_steps = 0
         self._on_event: Any = None
         self._lock = threading.Lock()
 
@@ -104,6 +106,7 @@ class ApiBrain:
             checkpoint = len(self.history)
             self.history.append({"role": "user", "content": text})
             self.last_usage = Usage()
+            self.last_steps = 0
             self._on_event = on_event
             try:
                 return self._run(API_MODEL_IDS.get(model or "", self.model))
@@ -176,10 +179,17 @@ class ApiBrain:
 
     def _count(self, usage: Any) -> None:
         step = Usage.from_api(usage)
+        self.last_steps += 1
         self.last_usage = self.last_usage + step
         self.session_usage = self.session_usage + step
         if self._on_event:
-            self._on_event({"type": "usage", "usage": self.last_usage.to_dict()})
+            self._on_event(
+                {
+                    "type": "usage",
+                    "usage": self.last_usage.to_dict(),
+                    "steps": self.last_steps,
+                }
+            )
 
     @staticmethod
     def _run_tools(content: list[Any]) -> list[dict[str, Any]]:

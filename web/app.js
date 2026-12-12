@@ -236,7 +236,7 @@
     }
     addMessage("user", text);
     setState("thinking");
-    showTokens({ input: 0, cache_read: 0, cache_write: 0, output: 0, total: 0 }, null, true);
+    showTokens({ input: 0, cache_read: 0, cache_write: 0, output: 0, total: 0 }, null, true, 0);
     try {
       // Streamed answer: token counts arrive live, then the reply.
       const res = await fetch("/api/chat/stream", {
@@ -249,10 +249,10 @@
         throw new Error(data.detail || `Server error (${res.status})`);
       }
       const data = await readEvents(res, (event) => {
-        if (event.type === "usage") showTokens(event.usage, null, true);
+        if (event.type === "usage") showTokens(event.usage, null, true, event.steps);
       });
       if (data.type === "error") throw new Error(data.detail || "Unknown error");
-      showTokens(data.usage, data.session_usage, false);
+      showTokens(data.usage, data.session_usage, false, data.steps);
       addMessage("assistant", data.reply);
       if (data.model) $("model").textContent = data.model;
       speak(data.reply);
@@ -289,17 +289,19 @@
   // ------------------------------------------------------------ tokens
   const formatNumber = (n) => Number(n || 0).toLocaleString();
 
-  function showTokens(usage, sessionUsage, live) {
+  function showTokens(usage, sessionUsage, live, steps) {
     if (usage) {
-      const input = (usage.input || 0) + (usage.cache_read || 0) + (usage.cache_write || 0);
+      // "new" counts fully against your limits; cache re-reads are much lighter.
+      const fresh = (usage.input || 0) + (usage.cache_write || 0) + (usage.output || 0);
       $("tok-answer").textContent = formatNumber(usage.total);
-      $("tok-in").textContent = formatNumber(input);
+      $("tok-new").textContent = formatNumber(fresh);
       $("tok-cache").textContent = formatNumber(usage.cache_read);
-      $("tok-out").textContent = formatNumber(usage.output);
     }
+    if (steps !== undefined && steps !== null) $("tok-steps").textContent = steps;
     if (sessionUsage) $("tok-session").textContent = formatNumber(sessionUsage.total);
     $("tokens").classList.toggle("live-count", live);
   }
+
 
   // ------------------------------- mode 1: local recording + Whisper
   let mediaStream = null;
@@ -589,7 +591,7 @@
     stopSpeaking();
     await fetch("/api/reset", { method: "POST" });
     logEl.innerHTML = "";
-    showTokens({ total: 0 }, { total: 0 }, false);
+    showTokens({ total: 0 }, { total: 0 }, false, 0);
     setState("idle");
   });
 

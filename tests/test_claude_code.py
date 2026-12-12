@@ -53,7 +53,11 @@ def test_answer_and_command_line(tmp_path, monkeypatch):
     call = runner.calls[0]
     assert call.args[:2] == ["claude", "-p"]
     assert call.input == "Hi"
-    assert call.args[call.args.index("--tools") + 1] == ""
+    # Only ToolSearch: connector tools are loaded on demand, not all upfront.
+    assert call.args[call.args.index("--tools") + 1] == "ToolSearch"
+    assert "--disable-slash-commands" in call.args
+    assert call.args[call.args.index("--max-turns") + 1] == "8"
+    assert call.env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1"
     assert "--resume" not in call.args
     # Never bill an API account: the key must not reach Claude Code.
     assert "ANTHROPIC_API_KEY" not in call.env
@@ -247,3 +251,32 @@ def test_run_streaming_with_a_real_process(tmp_path):
             timeout=0.5,
             on_line=lines.append,
         )
+
+
+def test_too_many_steps(tmp_path):
+    brain, _ = make(
+        tmp_path, {"type": "result", "is_error": True, "subtype": "error_max_turns"}
+    )
+    with pytest.raises(BrainError, match="too many steps"):
+        brain.ask("Hi")
+
+
+def test_steps_are_reported(tmp_path):
+    answer = ok("Hi")
+    answer["num_turns"] = 4
+    brain, _ = make(tmp_path, answer)
+    brain.ask("Hi")
+    assert brain.last_steps == 4
+
+
+def test_a_long_pause_starts_a_new_conversation(tmp_path, monkeypatch):
+    brain, runner = make(
+        tmp_path, ok("One", "abc"), ok("Two", "abc"), ok("Three", "def")
+    )
+    brain._idle_seconds = 60
+    brain.ask("first")
+    brain.ask("second")  # right after: same conversation
+    assert "--resume" in runner.calls[1].args
+    brain._last_answer_at -= 120  # two minutes later
+    brain.ask("third")
+    assert "--resume" not in runner.calls[2].args
