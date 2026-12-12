@@ -29,7 +29,7 @@ install), a **single brain** that keeps track of the conversation, and
 |---|---|---|
 | Server language | **Python 3.11+ / FastAPI** | The easiest to start with, and the AI ecosystem (Whisper, OpenCV, MediaPipe, Claude SDK) is Python first. |
 | Interface | Plain **web page** (HTML/CSS/JS, no framework) | Nothing to build. Opens on a laptop, a phone, or from a home server. |
-| Speech-to-text | **Whisper** on the user's computer (`faster-whisper`), audio recorded by the browser with `MediaRecorder`; optional browser **Web Speech API** | Works in every browser (Brave and Firefox block or lack the Web Speech API), free, private. |
+| Speech-to-text | **Auto**: the browser **Web Speech API** when it works (Chrome/Edge, most accurate), else **Whisper** on the user's computer (`faster-whisper`, audio recorded with `MediaRecorder`) | Best accuracy where available, and still works in every browser (Brave blocks and Firefox lacks the Web Speech API). |
 | Voice | Browser **speechSynthesis** | Same. |
 | Brain | **Claude Code** (`claude -p`) signed in with the user's Claude plan; optional **Claude API** backend (`anthropic` SDK, Claude Opus 5.5) | No per-request billing by default. The API backend is there for servers. |
 | Skills | Python functions, served to Claude Code over **MCP** and passed directly as tools to the API | A skill is written once and works with both backends. |
@@ -57,10 +57,10 @@ tests/             automated tests (pytest), no API key needed
 
 How a question flows:
 
-1. `app.js`: Space held → the browser records the microphone.
-2. Space released → `POST /api/transcribe` (the recording) → `stt.py` returns
-   the text, then `POST /api/chat {"text": "..."}`. (With `RUBAI_STT=browser`,
-   the browser transcribes live and only the text is sent.)
+1. `app.js`: Space held → the browser transcribes live (browser mode) or
+   records the microphone (Whisper mode).
+2. Space released → in Whisper mode, `POST /api/transcribe` (the recording) →
+   `stt.py` returns the text. Then `POST /api/chat {"text": "..."}`.
 3. Subscription backend: `claude_code.py` runs `claude -p`, resuming the same
    Claude Code session so Claude remembers the conversation. Claude Code starts
    the R.U.B.A.I MCP server and calls skills when it needs them.
