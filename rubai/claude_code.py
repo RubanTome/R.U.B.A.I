@@ -175,6 +175,9 @@ class ClaudeCodeBrain:
         self._last_answer_at = 0.0
         self._idle_seconds = settings.session_idle_minutes * 60
         self.thinking = settings.thinking
+        # Context size (tokens) of the last step of the last answer.
+        self.last_context = 0
+        self._max_context = settings.session_max_tokens
         self._runner = runner
         self._timeout = timeout
         self._lock = threading.Lock()
@@ -192,6 +195,7 @@ class ClaudeCodeBrain:
     def reset(self) -> None:
         with self._lock:
             self.session_id = None
+            self.last_context = 0
             self.session_usage = Usage()
 
     # -------------------------------------------------------------- chat
@@ -216,6 +220,11 @@ class ClaudeCodeBrain:
             if self.session_id and self._idle_seconds and idle > self._idle_seconds:
                 # Long pause: start fresh instead of re-reading an old history.
                 self.session_id = None
+            too_long = self._max_context and self.last_context > self._max_context
+            # Long history: start fresh rather than re-read it all at each step
+            # (but keep it for a "yes" that confirms an action Claude proposed).
+            if self.session_id and too_long and not permissions.is_confirmation(text):
+                self.session_id = None
             self._prepare_workdir()
             permissions.start_turn(text, self.workdir)
             try:
@@ -227,6 +236,7 @@ class ClaudeCodeBrain:
             self._last_answer_at = time.monotonic()
             self.last_usage = Usage.from_api(data.get("usage"))
             self.last_steps = int(data.get("num_turns") or 0)
+            self.last_context = int(data.get("_context") or 0)
             self.session_usage = self.session_usage + self.last_usage
             self.session_id = data.get("session_id") or self.session_id
             self.last_model = _main_model(data) or self.last_model
@@ -337,6 +347,7 @@ class ClaudeCodeBrain:
                 raise BrainError(LOGIN_HINT)
             raise BrainError(f"Claude Code error: {detail[:300] or 'no output'}")
         data = result
+        data["_context"] = meter.last_context
 
         if data.get("subtype") == "error_max_turns":
             raise BrainError(

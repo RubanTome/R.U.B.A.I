@@ -71,6 +71,8 @@ class UsageMeter:
         self.current = Usage()
         # Number of model calls so far (one per tool round).
         self.steps = 0
+        # Size of the context read by the last finished step, in tokens.
+        self.last_context = 0
 
     def feed(self, event: dict[str, Any]) -> bool:
         """Read one API stream event. Returns True when the counts changed."""
@@ -84,6 +86,8 @@ class UsageMeter:
             self.current = self.current.merge_max(Usage.from_api(event["usage"]))
             return self.current != before
         if kind == "message_stop":
+            c = self.current
+            self.last_context = c.input + c.cache_read + c.cache_write
             self.done = self.done + self.current
             self.current = Usage()
         return False

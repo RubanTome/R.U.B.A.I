@@ -159,7 +159,10 @@ To keep answers light, R.U.B.A.I:
   (`RUBAI_THINKING=true` turns it back on);
 - allows at most 8 steps per answer;
 - starts a new conversation after 30 minutes without a question
-  (`RUBAI_SESSION_IDLE_MINUTES`, 0 = never), so an old history is not re-read.
+  (`RUBAI_SESSION_IDLE_MINUTES`, 0 = never), so an old history is not re-read;
+- starts a new conversation when the history reaches 25,000 tokens
+  (`RUBAI_SESSION_MAX_TOKENS`, 0 = never), except to receive your "yes" to an
+  action Claude proposed.
 
 ## Your connected apps (Notion, Gmail, Calendar...)
 

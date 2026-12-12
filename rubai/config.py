@@ -54,6 +54,10 @@ class Settings:
     # Claude Code tool patterns. Empty = R.U.B.A.I's default list of tools a
     # voice assistant never needs; "none" = hide nothing.
     hidden_tools: str = os.getenv("RUBAI_HIDDEN_TOOLS", "").strip()
+    # When the conversation reaches this many tokens of context, the next
+    # question starts a new conversation: every step re-reads the whole
+    # history. 0 = never.
+    session_max_tokens: int = int(os.getenv("RUBAI_SESSION_MAX_TOKENS", "25000") or 0)
     host: str = os.getenv("RUBAI_HOST", "127.0.0.1")
     port: int = int(os.getenv("RUBAI_PORT", "8000"))
 

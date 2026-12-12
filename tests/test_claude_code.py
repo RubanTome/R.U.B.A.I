@@ -326,3 +326,35 @@ def test_hidden_tools_setting():
     assert hidden_tools("") == list(HIDDEN_TOOLS)
     assert hidden_tools("none") == []
     assert hidden_tools(" mcp__a__x , mcp__b__* ") == ["mcp__a__x", "mcp__b__*"]
+
+
+def finished_step(input_tokens, cache_read):
+    usage = {"input_tokens": input_tokens, "cache_read_input_tokens": cache_read}
+    return [
+        {
+            "type": "stream_event",
+            "event": {"type": "message_start", "message": {"usage": usage}},
+        },
+        {"type": "stream_event", "event": {"type": "message_stop"}},
+    ]
+
+
+def test_a_long_history_starts_a_new_conversation(tmp_path):
+    brain, runner = make(
+        tmp_path,
+        [*finished_step(100, 9000), ok("One", "abc")],
+        [*finished_step(200, 30000), ok("Two", "abc")],
+        [*finished_step(100, 31000), ok("Three", "abc")],
+        ok("Four", "def"),
+    )
+    brain._max_context = 25000
+    brain.ask("first")
+    assert brain.last_context == 9100
+    brain.ask("second")
+    assert "--resume" in runner.calls[1].args
+    assert brain.last_context == 30200
+    # Over the limit, but a "yes" must reach the conversation it answers.
+    brain.ask("oui vas-y")
+    assert "--resume" in runner.calls[2].args
+    brain.ask("next question")
+    assert "--resume" not in runner.calls[3].args
