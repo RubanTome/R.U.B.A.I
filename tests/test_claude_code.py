@@ -120,3 +120,12 @@ def test_reports_the_model_that_answered(tmp_path):
     brain, _ = make(tmp_path, answer)
     brain.ask("Hi")
     assert brain.last_model == "claude-sonnet-5-5"
+
+
+def test_model_choice_is_passed_to_claude_code(tmp_path):
+    brain, runner = make(tmp_path, ok("One"), ok("Two"))
+    brain.ask("first", model="opus")
+    brain.ask("second")
+    first, second = runner.calls[0].args, runner.calls[1].args
+    assert first[first.index("--model") + 1] == "opus"
+    assert "--model" not in second

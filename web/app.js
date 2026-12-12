@@ -23,6 +23,7 @@
   const banner = $("banner");
   const voiceToggle = $("voice-toggle");
   const sttSelect = $("stt-select");
+  const modelSelect = $("model-select");
   const voiceSelect = $("voice-select");
   const textForm = $("text-form");
   const textInput = $("text-input");
@@ -234,7 +235,7 @@
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, model: modelSelect.value || null }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `Server error (${res.status})`);
@@ -402,6 +403,10 @@
     sttSelect.title = `Now using: ${sttMode === "browser" ? "browser speech recognition" : "Whisper (local)"}`;
   }
 
+  modelSelect.addEventListener("change", () => {
+    localStorage.setItem("rubai.model", modelSelect.value);
+  });
+
   sttSelect.addEventListener("change", () => {
     localStorage.setItem("rubai.stt", sttSelect.value);
     applySttChoice();
@@ -499,6 +504,17 @@
       defaultVoice = h.default_voice || (neuralVoices[0] && neuralVoices[0].id) || "";
       loadBrowserVoices();
       if (h.model) $("model").textContent = h.model;
+      if (Array.isArray(h.models)) {
+        modelSelect.innerHTML = "";
+        for (const m of h.models) {
+          const opt = document.createElement("option");
+          opt.value = m.id;
+          opt.textContent = m.label;
+          modelSelect.append(opt);
+        }
+        const savedModel = localStorage.getItem("rubai.model") || "";
+        modelSelect.value = h.models.some((m) => m.id === savedModel) ? savedModel : "";
+      }
       serverDefaultStt = h.stt || "auto";
       applySttChoice();
       if (!h.ready && h.setup_hint) {

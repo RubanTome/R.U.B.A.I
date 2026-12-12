@@ -91,12 +91,14 @@ The **Voice** menu picks the voice that reads answers:
 
 ## Which Claude model answers?
 
-The model name is shown next to the R.U.B.A.I title after each answer.
+Pick it with the **Model** menu at the top of the app: Default, Opus (the
+smartest), Sonnet (balanced) or Haiku (the fastest). Your choice is remembered,
+and the exact model that answered is shown next to the R.U.B.A.I title.
 
-- In subscription mode, R.U.B.A.I uses your Claude Code default model. Type
-  `/model` inside `claude` to see or change it, or set `RUBAI_MODEL` in `.env`
-  (for example `RUBAI_MODEL=opus`).
-- In API mode, the default is `claude-opus-5-5`.
+- **Default** in subscription mode is your Claude Code default model (type
+  `/model` inside `claude` to see or change it). In API mode it is
+  `claude-opus-5-5`. `RUBAI_MODEL` in `.env` changes the default.
+- On a Pro plan, Opus uses your usage limits faster than Sonnet or Haiku.
 
 ## Two ways to reach Claude
 

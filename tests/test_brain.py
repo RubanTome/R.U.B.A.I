@@ -81,3 +81,15 @@ def test_reset(fake_client):
     brain.ask("Hello")
     brain.reset()
     assert brain.history == []
+
+
+def test_model_choice_for_one_question(fake_client):
+    client = fake_client(response([text_block("ok")]), response([text_block("ok")]))
+    brain = Brain(client=client)
+    brain.ask("Hello", model="sonnet")
+    brain.ask("Hello", model="haiku")
+    assert client.calls[0]["model"] == "claude-sonnet-5-5"
+    assert client.calls[0]["fallbacks"] == "default"
+    assert client.calls[1]["model"] == "claude-haiku-5-5"
+    # No server-side refusal fallback is offered for Haiku.
+    assert "fallbacks" not in client.calls[1]
