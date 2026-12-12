@@ -9,7 +9,7 @@
 - POST /api/reset   -> clear the off-the-record conversation
 - /api/conversations, /api/folders -> saved conversations, in folders
 - POST /api/provider -> switch the brain (claude-code, anthropic, ollama, openai)
-- POST /api/command -> run an app action directly ({"action", "argument"})
+- POST /api/app-tool -> run one app tool (used by Claude Code's MCP process)
 - GET  /api/health  -> app status (provider, ready, models, language, skills)
 - GET  /brain       -> the Brain section: 3D map of the Notion notes
 - GET  /api/brain   -> the cached Notion graph and the sync status
@@ -41,9 +41,9 @@ from .conversations import (
     export_state,
 )
 from .notion_graph import BrainSync, NotionError
+from .routing import APP_NOTE_MARKER
 from .stt import Transcriber, TranscriptionError
 from .tts import SpeechError, default_voice, is_known_voice, synthesize, voices_for
-from .usage import Usage
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +57,9 @@ class ChatRequest(BaseModel):
     # Saved conversation this question belongs to. None = ephemeral mode:
     # nothing is saved.
     conversation_id: int | None = None
+    # What the user is looking at, in one short line ("page=brain;
+    # note=Labo 7"), so the AI knows where it is acting.
+    screen: str | None = Field(None, max_length=300)
 
 
 class Message(BaseModel):
@@ -92,16 +95,14 @@ class ChatResponse(BaseModel):
     session_usage: dict[str, int] | None = None
     # Model calls for this answer (one per tool round).
     steps: int | None = None
-    # Commands for the interface (open the Brain on a note, change the
-    # voice...), see app_control.py.
+    # Commands for the interface, from the app tools the AI used (open the
+    # Brain on a note, change the voice...), see app_control.py.
     ui: list[dict[str, Any]] = Field(default_factory=list)
-    # True when the app answered on its own, without the brain (0 token).
-    local: bool = False
 
 
-class CommandRequest(BaseModel):
-    action: str = Field(..., max_length=40)
-    argument: str = Field("", max_length=500)
+class AppToolRequest(BaseModel):
+    tool: str = Field(..., max_length=60)
+    arguments: dict[str, Any] = Field(default_factory=dict)
 
 
 class ProviderRequest(BaseModel):
@@ -152,15 +153,15 @@ def create_app(
         providers.save_provider(provider_id)
 
     app.state.control = app_control.AppControl(
-        language=settings.language,
         graph=lambda: app.state.notion.graph(),
         sync=lambda: app.state.notion.refresh(),
         voices=voices_for,
         models=lambda: brain_models(app.state.brain),
         providers=lambda: providers.provider_infos(app.state.brain),
         switch_provider=switch_provider,
-        conversations=lambda: app.state.store.conversations(),
+        store=app.state.store,
     )
+    app_control.current = app.state.control
 
     @app.get("/api/health")
     def health() -> dict:
@@ -199,66 +200,48 @@ def create_app(
         return ChatResponse(**answer)
 
     def ask(req: ChatRequest, on_event: Any = None) -> dict[str, Any]:
-        """Answer a question: an app command runs here, the rest goes to the brain.
+        """Ask the brain, which may act in the app with its tools.
 
         Returns the reply with its details (tokens, model, UI commands).
         """
         control: app_control.AppControl = app.state.control
-        command = app_control.route(req.text)
-        if command:
-            outcome = control.run(*command)
-            if outcome is not None:
-                return local_answer(outcome)
-        reply, ui = ask_brain(req, on_event, app_control.hint(req.text))
+        control.begin(req.conversation_id, req.screen or "")
+        try:
+            reply = ask_brain(req, on_event)
+        finally:
+            ui = control.finish()
+        for cmd in ui:
+            if cmd.get("do") == "deleted_chat":
+                app.state.contexts.forget(cmd["id"])
         return {**answer_details(), "reply": reply, "ui": ui}
 
-    def local_answer(outcome: app_control.Outcome) -> dict[str, Any]:
-        """An answer given by the app itself: no model call, no token."""
-        session = getattr(app.state.brain, "session_usage", None)
-        return {
-            "reply": outcome.reply,
-            "ui": outcome.ui,
-            "local": True,
-            "model": None,
-            "usage": Usage().to_dict(),
-            "session_usage": session.to_dict() if session is not None else None,
-            "steps": 0,
-        }
-
-    def ask_brain(
-        req: ChatRequest, on_event: Any = None, extra: str | None = None
-    ) -> tuple[str, list[dict[str, Any]]]:
+    def ask_brain(req: ChatRequest, on_event: Any = None) -> str:
         """Ask the brain in the right conversation, and save it if needed.
 
-        extra: text added to the question for the brain only (the app
-        actions hint), not saved in the conversation. When the brain answers
-        with an "ACT ..." line, the action runs and its reply replaces it.
+        The screen line is added for the brain only, not saved.
         """
         brain = app.state.brain
         contexts: BrainContexts = app.state.contexts
         store: ConversationStore = app.state.store
         key = req.conversation_id if req.conversation_id is not None else EPHEMERAL
+        text = req.text
+        if req.screen:
+            text += f"{APP_NOTE_MARKER}screen] {req.screen.strip()}"
         with contexts.lock:
             try:
                 contexts.switch(brain, key)
             except NotFound as e:
                 raise BrainError(str(e)) from e
             kwargs = {"on_event": on_event} if on_event else {}
-            reply = brain.ask(
-                req.text + (extra or ""), model=req.model or None, **kwargs
-            )
-            ui: list[dict[str, Any]] = []
-            act = app_control.parse_act(reply) if extra else None
-            outcome = app.state.control.run(*act) if act else None
-            if outcome is not None:
-                reply, ui = outcome.reply, outcome.ui
-            if key != EPHEMERAL:
+            reply = brain.ask(text, model=req.model or None, **kwargs)
+            # (The AI may just have deleted this conversation, as asked.)
+            if key != EPHEMERAL and any(c["id"] == key for c in store.conversations()):
                 store.add_message(key, "user", req.text.strip())
                 store.add_message(
                     key, "assistant", reply, getattr(brain, "last_model", None)
                 )
                 store.save_brain_state(key, export_state(brain))
-            return reply, ui
+            return reply
 
     def answer_details() -> dict[str, Any]:
         brain = app.state.brain
@@ -418,13 +401,10 @@ def create_app(
         switch_provider(req.provider)
         return health()
 
-    @app.post("/api/command", response_model=ChatResponse)
-    def command(req: CommandRequest) -> ChatResponse:
-        """Run one app action directly (same actions as the voice commands)."""
-        outcome = app.state.control.run(req.action, req.argument)
-        if outcome is None:
-            raise HTTPException(400, f"Unknown action {req.action!r}.")
-        return ChatResponse(**local_answer(outcome))
+    @app.post("/api/app-tool")
+    def app_tool(req: AppToolRequest) -> dict:
+        """Run one app tool for Claude Code's MCP process (see skills/app.py)."""
+        return {"text": app.state.control.call(req.tool, req.arguments)}
 
     @app.get("/")
     def index() -> FileResponse:

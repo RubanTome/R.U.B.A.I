@@ -23,7 +23,6 @@
 .token-meter:hover,
 .token-meter.live { opacity: 0.95; }
 .token-meter.live { color: #9fe1ff; }
-.token-meter.local .tm-answer { color: #4ff0c4; }
 .tm-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .token-meter.live .tm-dot { animation: tm-blink 0.9s ease-in-out infinite; }
 .tm-sep { opacity: 0.5; }

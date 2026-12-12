@@ -1,39 +1,38 @@
-"""Drive the whole app by voice, spending as few tokens as possible.
+"""The app's own tools: the AI drives R.U.B.A.I by itself.
 
-"Go to the brain and find the Lab 7 DNS page", "switch to Haiku", "use a male
-voice", "new conversation", "sync Notion"... are commands for the app, not
-questions for the AI. They are handled in three layers, cheapest first:
+When you say "go to the brain and find the Lab 7 DNS page", the AI (Claude,
+Ollama...) understands what you want and acts with these tools, step by step:
+it searches your notes, reads the candidates, picks the right one and opens
+it. Nothing is decided by keywords: the AI reasons, the tools act.
 
-1. **Local intent router** (`route`): simple French/English patterns. When a
-   sentence clearly is a command, it runs at once: no model call, 0 token,
-   instant answer. This covers almost every command.
-2. **Small hint for the model** (`hint`): when a sentence looks like it is
-   about the app but no pattern matched, about a hundred tokens describing the
-   actions are added to the question. The model answers with one plain line
-   such as "ACT find lab 7 dns". No tool definitions, no extra round trip, and
-   it works with every brain, even small local models without tool support.
-3. **The action itself** (`AppControl.run`) never needs the model either:
-   searching the Brain reads the local Notion cache, picking a voice or a
-   model reads the app's own lists.
+The same tools work with every brain (see skills/app.py):
+- the Claude API, Ollama and OpenAI-compatible models call them directly
+  (function calling), and they run here, in the server;
+- Claude Code calls them over MCP; the MCP server runs in its own process,
+  so it forwards each call to this server (POST /api/app-tool).
 
-An action returns a short spoken reply and "UI commands" for the browser
-(open the Brain on a note, change the voice...). Nothing here writes outside
-the app: anything that would (send a mail, edit Notion) stays with the brain
-and its confirmation rule.
+Kept cheap on purpose: very short tool descriptions, compact results (a few
+lines of text), the Brain is searched locally (no Notion call, no token), and
+the screen the user is looking at fits in one line.
+
+A tool never answers the user itself: it returns a short text for the AI and
+queues "UI commands" for the browser ({"do": "brain", "focus": id}...), sent
+with the AI's answer. Deleting a conversation waits for the user's "yes",
+like every other change (permissions.py).
 """
 
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
 from .routing import normalize
 
-# Sentences longer than this are questions, not commands.
-MAX_COMMAND_WORDS = 30
+# Notes listed by app_find_notes, and conversations by app_conversations.
+MAX_RESULTS = 8
 
 # Spoken number words -> digits, so "labo sept" finds "Labo 7".
 NUMBER_WORDS = {
@@ -44,6 +43,8 @@ NUMBER_WORDS = {
     "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
     "seven": "7", "eight": "8", "nine": "9", "ten": "10", "eleven": "11",
     "twelve": "12", "twenty": "20",
+    # Frequent mishearings of "sept".
+    "set": "7", "sete": "7",
 }  # fmt: skip
 
 # Words of a command that are not part of what to look for.
@@ -56,110 +57,33 @@ FILLER = set(
     peux plait pourrais pour qu que qui retrouve retrouver s se section sil stp
     sur svp t ta te tes toi ton trouve trouver trouves tu un une va vas veux
     voir voudrais vous y zoom zoome zoomer appelee appelle intitulee affiche
-    afficher dedans liste svp quoi est-ce estce
+    afficher dedans liste svp quoi est-ce estce lui ici la-bas fiche celui
+    celle avec one with
     an and called can could find for go in is it look me my named of on open
     please search show take the titled to where which you
     """.split()
 )
 
-# Words that make a sentence look like it is about the app itself (layer 2).
-APP_WORDS = (
-    "brain", "cerveau", "section", "voix", "voice", "modele", "model", "haiku",
-    "sonnet", "opus", "ollama", "provider", "fournisseur", "conversation",
-    "discussion", "reglage", "parametre", "settings", "synchro", "sync",
-    "appli", "application", "interface", "accueil", "zoom",
-)  # fmt: skip
-
-# The actions, as the model sees them in the hint. Keep it short: every
-# character is paid at each question that gets the hint. Avoid words that
-# load a connector by themselves (see routing.py: "note", "page", "task"...).
-HINT = (
-    "\n\n[App control] If the user wants to control the R.U.B.A.I app, reply "
-    "with one line only: ACT <action> <argument>. Actions: open "
-    "<voice|brain|settings|chats|exchanges>; find <title in the Brain map>; "
-    "sync; voice <man|woman|next|name>; model <haiku|sonnet|opus|default>; "
-    "provider <claude-code|anthropic|ollama|openai>; new_chat; open_chat "
-    "<title>; off_record; save_chat; clear_chat. Otherwise answer normally."
-)
-
-ACT_LINE = re.compile(r"^[\s`*\"']*ACT[:\s]+([a-z_-]+)\s*(.*?)[\s`*\"'.]*$", re.I)
-
-
-@dataclass
-class Outcome:
-    """What an action did: a short sentence to say, and commands for the browser."""
-
-    reply: str
-    ui: list[dict[str, Any]] = field(default_factory=list)
-
-
-# ------------------------------------------------------------------ texts
-
-TEXTS = {
-    "fr": {
-        "open_brain": "J'ouvre le brain.",
-        "open_voice": "Retour à l'accueil.",
-        "open_panel": "C'est ouvert.",
-        "close_panel": "C'est fermé.",
-        "found": "Voilà « {title} », dans {where}.",
-        "found_top": "Voilà « {title} ».",
-        "not_found": "Je ne trouve aucune note « {query} » dans le brain.",
-        "no_brain": "Le brain est vide. Connecte Notion puis lance une synchro.",
-        "what_find": "Quelle note dois-je chercher dans le brain ?",
-        "sync": "Je relis tes notes Notion, sans utiliser de token.",
-        "sync_off": "Notion n'est pas connecté : ajoute RUBAI_NOTION_TOKEN dans .env.",
-        "voice": "Voilà, c'est la voix de {name}.",
-        "voice_next": "Je change de voix.",
-        "voice_unknown": "Je ne connais pas cette voix.",
-        "model": "C'est noté, je passe sur {name}.",
-        "model_default": "Je reprends le modèle par défaut.",
-        "model_unknown": "Ce modèle n'est pas disponible ici.",
-        "provider": "Je passe sur {name}.",
-        "provider_unknown": "Je ne connais pas ce cerveau.",
-        "new_chat": "Nouvelle conversation.",
-        "open_chat": "J'ouvre « {title} ».",
-        "chat_not_found": "Je ne trouve pas de conversation « {query} ».",
-        "off_record": "On repasse en mode confidentiel, rien n'est enregistré.",
-        "save_chat": "J'enregistre cette conversation.",
-        "clear_chat": "C'est oublié.",
-    },
-    "en": {
-        "open_brain": "Opening the brain.",
-        "open_voice": "Back to the home screen.",
-        "open_panel": "Here it is.",
-        "close_panel": "Closed.",
-        "found": 'Here is "{title}", in {where}.',
-        "found_top": 'Here is "{title}".',
-        "not_found": 'I can\'t find any note called "{query}" in the brain.',
-        "no_brain": "The brain is empty. Connect Notion, then sync it.",
-        "what_find": "Which note should I look for in the brain?",
-        "sync": "Reading your Notion notes again, without any token.",
-        "sync_off": "Notion is not connected: add RUBAI_NOTION_TOKEN to .env.",
-        "voice": "Done, this is {name}'s voice.",
-        "voice_next": "Switching voice.",
-        "voice_unknown": "I don't know that voice.",
-        "model": "Got it, switching to {name}.",
-        "model_default": "Back to the default model.",
-        "model_unknown": "That model is not available here.",
-        "provider": "Switching to {name}.",
-        "provider_unknown": "I don't know that brain.",
-        "new_chat": "New conversation.",
-        "open_chat": 'Opening "{title}".',
-        "chat_not_found": 'I can\'t find a conversation called "{query}".',
-        "off_record": "Back off the record, nothing is saved.",
-        "save_chat": "Saving this conversation.",
-        "clear_chat": "Forgotten.",
-    },
-}
-
-
-# ------------------------------------------------------------------ matching
-
 
 def words(text: str) -> list[str]:
-    """Normalized words of a text, with spoken numbers turned into digits."""
+    """Normalized words of a text, with spoken numbers turned into digits.
+
+    Spelled letters are joined back: "D N S" or "D.N.S." becomes "dns".
+    """
     clean = re.sub(r"[^a-z0-9]+", " ", normalize(text))
-    return [NUMBER_WORDS.get(w, w) for w in clean.split()]
+    out: list[str] = []
+    letters: list[str] = []
+    for w in clean.split():
+        if len(w) == 1 and w.isalpha():
+            letters.append(w)
+            continue
+        if letters:
+            out.append("".join(letters) if len(letters) > 1 else letters[0])
+            letters = []
+        out.append(NUMBER_WORDS.get(w, w))
+    if letters:
+        out.append("".join(letters) if len(letters) > 1 else letters[0])
+    return out
 
 
 def query_words(text: str) -> list[str]:
@@ -174,6 +98,53 @@ def _word_match(q: str, t: str) -> bool:
         return True
     # A small recognition mistake ("labot" for "labo", "dnss" for "dns").
     return len(q) >= 4 and SequenceMatcher(None, q, t).ratio() >= 0.8
+
+
+def _similar(q: str, t: str) -> bool:
+    """Close enough to be a mishearing ("dhcp" is not "dns", "reso" is "reseau")."""
+    if q.isdigit() or t.isdigit() or len(q) < 3 or len(t) < 3:
+        return False
+    return SequenceMatcher(None, q, t).ratio() >= 0.6
+
+
+def rank_notes(
+    query: list[str], nodes: list[dict[str, Any]]
+) -> list[tuple[float, float, dict[str, Any]]]:
+    """Notes that match the query, best first: (score, title coverage, note).
+
+    A query word found in the title counts 1, a near match in the title 0.6,
+    a word found only in the note's path (its parent pages) or its first
+    lines 0.5. Score = average over the query words.
+    """
+    if not query:
+        return []
+    by_id = {n["id"]: n for n in nodes}
+    ranked = []
+    for node in nodes:
+        title = words(str(node.get("title") or ""))
+        if not title:
+            continue
+        context: list[str] = []
+        parent, seen = node.get("parent"), set()
+        while parent in by_id and parent not in seen and len(seen) < 4:
+            seen.add(parent)
+            context += words(by_id[parent].get("title") or "")
+            parent = by_id[parent].get("parent")
+        context += words(str(node.get("excerpt") or "")[:300])
+        total = 0.0
+        for q in query:
+            if any(_word_match(q, t) for t in title):
+                total += 1
+            elif any(_similar(q, t) for t in title):
+                total += 0.6
+            elif any(_word_match(q, c) for c in context):
+                total += 0.5
+        if not total:
+            continue
+        covered = sum(1 for t in title if any(_word_match(q, t) for q in query))
+        ranked.append((total / len(query), covered / len(title), node))
+    ranked.sort(key=lambda r: (r[0], r[1], r[2].get("degree", 0)), reverse=True)
+    return ranked
 
 
 def best_matches(
@@ -204,328 +175,324 @@ def best_matches(
     return [s[3] for s in scored[:limit]]
 
 
-# ------------------------------------------------------------------ router
-
-VERB_GO = r"(va|vas|aller|allons|ouvre|ouvrir|affiche|afficher|montre|montrer|retourne|reviens|revenir|passe|emmene|go|open|show|back|take|switch)"
-VERB_FIND = r"(cherche|chercher|trouve|trouver|retrouve|localise|zoome?|ou est|ou se trouve|find|search|look|locate|where)"
-VERB_SET = r"(change|changer|mets|met|mettre|prends|prendre|utilise|utiliser|passe|passer|choisis|bascule|active|switch|use|set|pick|try|essaie)"
-BRAIN = r"(brain|cerveau)"
-HOME = r"(accueil|vocal|voice|home|ecran principal|page principale|orbe)"
-
-
-def _has(pattern: str, text: str) -> bool:
-    return re.search(r"(?<![a-z])" + pattern + r"(?![a-z])", text) is not None
-
-
-def route(text: str) -> tuple[str, str] | None:
-    """(action, argument) when the sentence clearly is an app command."""
-    clean = normalize(text).strip(" .!?")
-    if not clean or len(clean.split()) > MAX_COMMAND_WORDS:
-        return None
-
-    # Sync the Brain with Notion.
-    if _has(
-        r"(synchronise|synchroniser|synchro|sync|resync|mets a jour|mettre a jour|actualise|rafraichis|refresh|update|relis)",
-        clean,
-    ) and _has(r"(brain|cerveau|notion|notes)", clean):
-        return ("sync", "")
-
-    # Find a note in the Brain.
-    if _has(VERB_FIND, clean) and (
-        _has(BRAIN, clean)
-        or _has(r"(ou est|ou se trouve|where is)", clean)
-        and _has(r"(page|note)s?", clean)
-    ):
-        return ("find", " ".join(query_words(clean)))
-
-    # Voice of the assistant.
-    if _has(r"(voix|voice)", clean) and (
-        _has(VERB_SET, clean) or _has(r"(autre|another|different)", clean)
-    ):
-        if _has(r"(homme|masculine?|male|man|garcon|grave)", clean):
-            return ("voice", "man")
-        if _has(r"(femme|feminine?|female|woman|fille)", clean):
-            return ("voice", "woman")
-        rest = [
-            w
-            for w in query_words(clean)
-            if w
-            not in {
-                "voix",
-                "voice",
-                "change",
-                "changer",
-                "mets",
-                "met",
-                "prends",
-                "utilise",
-                "passe",
-                "autre",
-                "another",
-                "different",
-                "use",
-                "set",
-                "switch",
-                "plus",
-                "nouvelle",
-                "new",
-            }
-        ]
-        return ("voice", " ".join(rest) or "next")
-
-    # Model.
-    model = re.search(r"(?<![a-z])(haiku|sonnet|opus)(?![a-z])", clean)
-    if model and (_has(VERB_SET, clean) or _has(r"(modele|model)", clean)):
-        return ("model", model.group(1))
-    if (
-        _has(r"(modele|model)", clean)
-        and _has(r"(par defaut|default|normal)", clean)
-        and _has(VERB_SET + "|reprends|remets|back", clean)
-    ):
-        return ("model", "default")
-
-    # Provider (the brain that thinks).
-    provider = None
-    if _has(r"ollama", clean):
-        provider = "ollama"
-    elif _has(r"(openai|open ai|openrouter|lm studio)", clean):
-        provider = "openai"
-    elif _has(r"(api claude|claude api|api anthropic|anthropic)", clean):
-        provider = "anthropic"
-    elif _has(r"claude code", clean):
-        provider = "claude-code"
-    if provider and _has(VERB_SET, clean):
-        return ("provider", provider)
-
-    # Conversations.
-    if _has(r"(nouvelle|nouveau|new|autre) (conversation|discussion|chat)", clean):
-        return ("new_chat", "")
-    if _has(
-        r"(off the record|hors registre|hors du registre|mode (prive|ephemere|confidentiel)|(ferme|quitte) (la|cette) (conversation|discussion)|leave (the|this) (conversation|chat))",
-        clean,
-    ):
-        return ("off_record", "")
-    if _has(
-        r"(sauvegarde|sauvegarder|enregistre|enregistrer|garde|save|keep)", clean
-    ) and _has(r"(conversation|discussion|echanges?|chat|ca|this)", clean):
-        return ("save_chat", "")
-    if _has(
-        r"(efface|effacer|oublie|oublier|vide|vider|reinitialise|clear|forget|reset)",
-        clean,
-    ) and _has(r"(conversation|discussion|echanges?|chat|tout|everything)", clean):
-        return ("clear_chat", "")
-    found = re.search(
-        r"(?<![a-z])(?:ouvre|ouvrir|reprends|reprendre|retourne dans|va dans|open|resume|go to)\s+(?:la |ma |the |my )?(?:conversation|discussion|chat)\s+(.+)$",
-        clean,
-    )
-    if found:
-        query = [
-            w
-            for w in words(found.group(1))
-            if w not in FILLER and w not in {"propos", "about", "nommee"}
-        ]
-        if query:
-            return ("open_chat", " ".join(query))
-
-    # Sections and panels.
-    if _has(VERB_GO, clean) or _has(r"(ferme|fermer|close|hide|cache)", clean):
-        closing = _has(r"(ferme|fermer|close|hide|cache)", clean)
-        if _has(r"(reglages?|parametres?|settings|options)", clean):
-            return ("open", "close" if closing else "settings")
-        if _has(r"(echanges|transcription|transcript|historique|exchanges)", clean):
-            return ("open", "close" if closing else "exchanges")
-        if _has(r"(conversations|discussions|dossiers|chats)", clean):
-            return ("open", "close" if closing else "chats")
-        if closing and _has(r"(panneau|panel|menu|ca|tout)", clean):
-            return ("open", "close")
-        if not closing and _has(BRAIN, clean):
-            query = query_words(clean)
-            return (
-                ("find", " ".join(query))
-                if query and _has(VERB_FIND, clean)
-                else ("open", "brain")
-            )
-        if not closing and _has(HOME, clean):
-            return ("open", "voice")
-    return None
-
-
-def hint(text: str) -> str | None:
-    """The actions to add to a question that may be about the app, else None."""
-    clean = normalize(text)
-    if any(re.search(r"(?<![a-z])" + w, clean) for w in APP_WORDS):
-        return HINT
-    return None
-
-
-def parse_act(reply: str) -> tuple[str, str] | None:
-    """(action, argument) when the model answered with an "ACT ..." line."""
-    first = (reply or "").strip().splitlines()[0:1]
-    if not first:
-        return None
-    m = ACT_LINE.match(first[0])
-    if not m:
-        return None
-    return m.group(1).lower().replace("-", "_"), m.group(2).strip()
-
-
-# ------------------------------------------------------------------ actions
+# ------------------------------------------------------------------ tools
 
 
 class AppControl:
-    """Runs app actions with the app's own data (Notion cache, voices...)."""
+    """Runs the app tools with the app's own data (Notion cache, voices...)."""
 
     def __init__(
         self,
         *,
-        language: str,
         graph: Callable[[], dict[str, Any] | None],
         sync: Callable[[], Any],
         voices: Callable[[], list[dict[str, str]]],
         models: Callable[[], list[dict[str, str]]],
         providers: Callable[[], list[dict[str, Any]]],
         switch_provider: Callable[[str], Any],
-        conversations: Callable[[], list[dict[str, Any]]],
+        store: Any,
     ):
-        self.texts = TEXTS["fr" if language.lower().startswith("fr") else "en"]
         self._graph = graph
         self._sync = sync
         self._voices = voices
         self._models = models
         self._providers = providers
         self._switch_provider = switch_provider
-        self._conversations = conversations
-        self.actions: dict[str, Callable[[str], Outcome]] = {
-            "open": self.open,
-            "find": self.find,
-            "sync": self.sync,
-            "voice": self.voice,
-            "model": self.model,
-            "provider": self.provider,
-            "new_chat": lambda _: self._ui("new_chat"),
-            "open_chat": self.open_chat,
-            "off_record": lambda _: self._ui("off_record"),
-            "save_chat": lambda _: self._ui("save_chat"),
-            "clear_chat": lambda _: self._ui("clear_chat"),
+        self._store = store
+        self._lock = threading.Lock()
+        # State of the answer being written: see begin() and finish().
+        self.ui: list[dict[str, Any]] = []
+        self.conversation_id: int | None = None
+        self.screen = ""
+        self._later: list[Callable[[], Any]] = []
+        self.tools: dict[str, Callable[..., str]] = {
+            "app_find_notes": self.find_notes,
+            "app_open_note": self.open_note,
+            "app_go": self.go,
+            "app_brain": self.brain,
+            "app_settings": self.settings,
+            "app_conversations": self.conversations,
+            "app_delete_conversation": self.delete_conversation,
         }
 
-    def run(self, action: str, argument: str = "") -> Outcome | None:
-        """Run an action; None when the action does not exist."""
-        func = self.actions.get(action)
-        return func(argument.strip()) if func else None
+    # -------------------------------------------------------- one answer
+    def begin(self, conversation_id: int | None = None, screen: str = "") -> None:
+        """Called before the AI answers: a clean list of UI commands."""
+        with self._lock:
+            self.ui = []
+            self._later = []
+            self.conversation_id = conversation_id
+            self.screen = screen or ""
 
-    def _t(self, key: str, **values: Any) -> str:
-        return self.texts[key].format(**values)
+    def finish(self) -> list[dict[str, Any]]:
+        """Called after the answer: the UI commands, and what had to wait."""
+        with self._lock:
+            ui, later = self.ui, self._later
+            self.ui, self._later = [], []
+        for action in later:
+            action()
+        return ui
 
-    def _ui(self, action: str, **values: Any) -> Outcome:
-        return Outcome(self._t(action), [{"do": action, **values}])
+    def call(self, name: str, arguments: dict[str, Any]) -> str:
+        """Run one tool; errors come back as text for the AI."""
+        tool = self.tools.get(name)
+        if tool is None:
+            return f"Error: unknown app tool {name!r}."
+        try:
+            return tool(**{k: v for k, v in (arguments or {}).items() if v is not None})
+        except TypeError as e:
+            return f"Error: wrong arguments ({e})."
 
-    # -------------------------------------------------------- sections
-    def open(self, target: str) -> Outcome:
-        target = normalize(target)
-        if target in ("brain", "cerveau"):
-            return Outcome(self._t("open_brain"), [{"do": "navigate", "to": "/brain"}])
-        if target in ("voice", "home", "accueil", "vocal"):
-            return Outcome(self._t("open_voice"), [{"do": "navigate", "to": "/"}])
-        if target == "close":
-            return Outcome(self._t("close_panel"), [{"do": "panel", "name": None}])
-        panels = {"settings": "settings", "reglages": "settings", "chats": "library",
-                  "conversations": "library", "exchanges": "transcript",
-                  "echanges": "transcript"}  # fmt: skip
-        name = panels.get(target, "settings")
-        return Outcome(self._t("open_panel"), [{"do": "panel", "name": name}])
+    def _push(self, **command: Any) -> None:
+        with self._lock:
+            self.ui.append(command)
+
+    def _on_brain_page(self) -> bool:
+        return "page=brain" in self.screen
 
     # -------------------------------------------------------- the Brain
-    def find(self, query: str) -> Outcome:
-        wanted = query_words(query)
-        if not wanted:
-            return Outcome(self._t("what_find"), [{"do": "navigate", "to": "/brain"}])
-        graph = self._graph() or {}
-        nodes = graph.get("nodes") or []
-        if not nodes:
-            return Outcome(self._t("no_brain"), [{"do": "navigate", "to": "/brain"}])
-        shown = " ".join(wanted)
-        hits = best_matches(wanted, nodes)
-        if not hits:
-            return Outcome(
-                self._t("not_found", query=shown),
-                [{"do": "brain", "query": shown}],
-            )
-        node = hits[0]
-        titles = {n["id"]: n["title"] for n in nodes}
-        parent = titles.get(node.get("parent") or "")
-        reply = (
-            self._t("found", title=node["title"], where=parent)
-            if parent
-            else self._t("found_top", title=node["title"])
-        )
-        return Outcome(reply, [{"do": "brain", "focus": node["id"], "query": shown}])
+    def _nodes(self) -> list[dict[str, Any]]:
+        return (self._graph() or {}).get("nodes") or []
 
-    def sync(self, _: str = "") -> Outcome:
-        try:
-            self._sync()
-        except Exception:  # noqa: BLE001 - not configured: say how to fix it
-            return Outcome(self._t("sync_off"))
-        return Outcome(self._t("sync"), [{"do": "brain_sync"}])
+    def _where(self, node: dict[str, Any], by_id: dict[str, Any]) -> str:
+        parent = by_id.get(node.get("parent") or "")
+        return f" (in {parent['title']})" if parent else ""
+
+    def find_notes(self, query: str) -> str:
+        nodes = self._nodes()
+        if not nodes:
+            return "The Brain is empty: Notion is not synced yet (app_brain sync)."
+        wanted = query_words(query) or words(query)
+        ranked = [r[2] for r in rank_notes(wanted, nodes)]
+        if len(ranked) < MAX_RESULTS:
+            # A badly heard name: add the titles that look the most like it.
+            said = " ".join(wanted)
+            taken = {n["id"] for n in ranked}
+            alike = sorted(
+                (
+                    (
+                        SequenceMatcher(
+                            None, said, " ".join(words(n["title"]))
+                        ).ratio(),
+                        n,
+                    )
+                    for n in nodes
+                    if n["id"] not in taken
+                ),
+                key=lambda a: a[0],
+                reverse=True,
+            )
+            ranked += [n for r, n in alike[: MAX_RESULTS - len(ranked)] if r >= 0.45]
+        found = ranked[:MAX_RESULTS]
+        if not found:
+            return f"No note matches {query!r}. Try other words."
+        if self._on_brain_page():
+            # Light them up while the AI decides.
+            self._push(do="brain", candidates=[n["id"] for n in found], query=query)
+        by_id = {n["id"]: n for n in nodes}
+        return "\n".join(
+            f"{n['id']} | {n['title']}{self._where(n, by_id)}" for n in found
+        )
+
+    def open_note(self, id: str) -> str:  # noqa: A002 - the name the AI sees
+        nodes = self._nodes()
+        by_id = {n["id"]: n for n in nodes}
+        node = by_id.get(id.strip())
+        if node is None:
+            return "Unknown note id: use an id from app_find_notes."
+        self._push(do="brain", focus=node["id"], query=node["title"])
+        return f"Opened {node['title']!r}{self._where(node, by_id)} on the Brain page."
+
+    def brain(self, action: str, lobe: str = "") -> str:
+        action = action.strip().lower()
+        if action == "sync":
+            try:
+                self._sync()
+            except Exception as e:  # noqa: BLE001 - not configured: say so
+                return f"Can't sync: {e}"
+            self._push(do="brain_sync")
+            return "Notion sync started (no token used)."
+        if action == "lobe":
+            lobes = (self._graph() or {}).get("lobes") or []
+            hits = best_matches(words(lobe), lobes, limit=1)
+            if not hits:
+                names = ", ".join(lo["title"] for lo in lobes) or "none"
+                return f"No lobe {lobe!r}. Lobes: {names}."
+            self._push(do="brain_lobe", id=hits[0]["id"])
+            return f"Showing the {hits[0]['title']!r} lobe."
+        if action == "open_in_notion":
+            self._push(do="open_notion")
+            return "Opening the selected note in Notion."
+        views = {"whole_brain": ("home", None), "close_note": ("close", None)}
+        for tool in ("labels", "glow", "spin"):
+            views[f"{tool}_on"] = (tool, True)
+            views[f"{tool}_off"] = (tool, False)
+        if action not in views:
+            return f"Unknown action. Use one of: {', '.join(views)}, lobe, sync, open_in_notion."
+        tool, on = views[action]
+        command: dict[str, Any] = {"do": "brain_view", "tool": tool}
+        if on is not None:
+            command["on"] = on
+        self._push(**command)
+        return "Done."
+
+    # -------------------------------------------------------- pages
+    def go(self, to: str) -> str:
+        to = to.strip().lower()
+        if to in ("voice", "brain"):
+            self._push(do="navigate", to="/" if to == "voice" else "/brain")
+            return f"Showing the {to} page."
+        panels = {"settings": "settings", "conversations": "library",
+                  "exchanges": "transcript", "close": None}  # fmt: skip
+        if to not in panels:
+            return (
+                "Use one of: voice, brain, settings, conversations, exchanges, close."
+            )
+        self._push(do="panel", name=panels[to])
+        return "Done."
 
     # -------------------------------------------------------- settings
-    def voice(self, wanted: str) -> Outcome:
-        voices = self._voices()
-        wanted = normalize(wanted)
-        if wanted in ("", "next", "autre", "another"):
-            return Outcome(self._t("voice_next"), [{"do": "voice", "next": True}])
-        gender = {"man": "male", "male": "male", "homme": "male",
-                  "woman": "female", "female": "female", "femme": "female"}.get(wanted)  # fmt: skip
-        if gender:
-            pick = next((v for v in voices if v["gender"] == gender), None)
-        else:
-            hits = best_matches(words(wanted), voices, key="name", limit=1)
-            pick = hits[0] if hits else None
-        if pick is None:
-            return Outcome(self._t("voice_unknown"))
-        return Outcome(
-            self._t("voice", name=pick["name"]),
-            [{"do": "voice", "id": pick["id"], "gender": pick["gender"]}],
-        )
-
-    def model(self, wanted: str) -> Outcome:
-        wanted = normalize(wanted)
-        if wanted in ("default", "defaut", "par defaut"):
-            wanted = ""
-        models = self._models()
-        match = next((m for m in models if m["id"] == wanted), None)
-        if match is None:
-            match = next(
-                (m for m in models if wanted and wanted in normalize(m["label"])), None
+    def settings(self, setting: str, value: str = "") -> str:
+        setting, value = setting.strip().lower(), value.strip()
+        if setting == "voice":
+            voices = self._voices()
+            if not value:
+                return "Voices: " + ", ".join(
+                    f"{v['name']} ({v['gender']})" for v in voices
+                )
+            gender = {"man": "male", "male": "male", "woman": "female",
+                      "female": "female"}.get(value.lower())  # fmt: skip
+            pick = (
+                next((v for v in voices if v["gender"] == gender), None)
+                if gender
+                else next(iter(best_matches(words(value), voices, "name", 1)), None)
             )
-        if match is None:
-            return Outcome(self._t("model_unknown"))
-        reply = (
-            self._t("model", name=match["label"])
-            if match["id"]
-            else self._t("model_default")
-        )
-        return Outcome(reply, [{"do": "model", "id": match["id"]}])
-
-    def provider(self, wanted: str) -> Outcome:
-        wanted = normalize(wanted).replace(" ", "-")
-        aliases = {"claude": "claude-code", "api": "anthropic", "claude-api": "anthropic",
-                   "openrouter": "openai", "lm-studio": "openai"}  # fmt: skip
-        wanted = aliases.get(wanted, wanted)
-        info = next((p for p in self._providers() if p["id"] == wanted), None)
-        if info is None:
-            return Outcome(self._t("provider_unknown"))
-        self._switch_provider(wanted)
-        label = info["label"].split(" (")[0]
-        return Outcome(self._t("provider", name=label), [{"do": "provider"}])
+            if pick is None:
+                return f"No voice {value!r}. Call with an empty value to list them."
+            self._push(do="voice", id=pick["id"])
+            return f"Voice set to {pick['name']}."
+        if setting == "model":
+            models = self._models()
+            match = next(
+                (m for m in models if value.lower() in (m["id"], m["label"].lower())),
+                None,
+            )
+            if match is None:
+                return "Models: " + ", ".join(m["label"] for m in models)
+            self._push(do="model", id=match["id"])
+            return f"Model set to {match['label']}."
+        if setting == "provider":
+            infos = self._providers()
+            match = next(
+                (
+                    p
+                    for p in infos
+                    if value
+                    and normalize(value)
+                    in (p["id"], normalize(p["label"].split(" (")[0]))
+                ),
+                None,
+            )
+            if match is None:
+                return "Providers: " + ", ".join(
+                    f"{p['id']}{'' if p.get('ready', True) else ' (not set up)'}"
+                    for p in infos
+                )
+            # Switched once this answer is done (it is the brain answering).
+            with self._lock:
+                self._later.append(lambda: self._switch_provider(match["id"]))
+            self._push(do="provider")
+            return f"Switching to {match['label']} after this answer."
+        if setting == "speech":
+            mode = {"browser": "browser", "whisper": "local", "local": "local",
+                    "auto": "auto"}.get(value.lower())  # fmt: skip
+            if mode is None:
+                return "Speech recognition: browser, whisper or auto."
+            self._push(do="stt", value=mode)
+            return f"Speech recognition set to {value}."
+        if setting == "read_aloud":
+            on = value.lower() not in ("off", "false", "no", "0")
+            self._push(do="read_aloud", on=on)
+            return f"Reading answers aloud: {'on' if on else 'off'}."
+        return "Settings: voice, model, provider, speech, read_aloud."
 
     # -------------------------------------------------------- conversations
-    def open_chat(self, query: str) -> Outcome:
-        hits = best_matches(query_words(query), self._conversations(), limit=1)
-        if not hits:
-            return Outcome(self._t("chat_not_found", query=query))
-        conv = hits[0]
-        return Outcome(
-            self._t("open_chat", title=conv["title"]),
-            [{"do": "open_chat", "id": conv["id"]}],
-        )
+    def _find_chat(self, title: str) -> dict[str, Any] | None:
+        chats = self._store.conversations()
+        if not title:
+            return next((c for c in chats if c["id"] == self.conversation_id), None)
+        hits = best_matches(query_words(title) or words(title), chats, limit=1)
+        return hits[0] if hits else None
+
+    def conversations(self, action: str, value: str = "") -> str:
+        action, value = action.strip().lower(), value.strip()
+        simple = {"new": "new_chat", "save": "save_chat",
+                  "off_record": "off_record", "clear": "clear_chat"}  # fmt: skip
+        if action in simple:
+            self._push(do=simple[action])
+            return "Done."
+        if action == "list":
+            folders = {f["id"]: f["name"] for f in self._store.folders()}
+            chats = self._store.conversations()[: MAX_RESULTS * 2]
+            current = self.conversation_id
+            lines = [
+                f"{c['title']}"
+                + (
+                    f" [folder {folders[c['folder_id']]}]"
+                    if c.get("folder_id") in folders
+                    else ""
+                )
+                + (" (open)" if c["id"] == current else "")
+                for c in chats
+            ]
+            return (
+                "Conversations: "
+                + ("; ".join(lines) or "none")
+                + ". Folders: "
+                + (", ".join(folders.values()) or "none")
+            )
+        if action == "open":
+            chat = self._find_chat(value)
+            if chat is None:
+                return f"No conversation {value!r}. Use action list."
+            self._push(do="open_chat", id=chat["id"])
+            return f"Opened {chat['title']!r}."
+        if action == "new_folder":
+            folder = self._store.create_folder(value)
+            self._push(do="library")
+            return f"Folder {folder['name']!r} created."
+        if action in ("rename", "move"):
+            chat = self._find_chat("")
+            if chat is None:
+                return "No saved conversation is open (the talk is off the record)."
+            if action == "rename":
+                if not value:
+                    return "Give the new title as value."
+                done = self._store.update_conversation(chat["id"], {"title": value})
+                self._push(do="library")
+                return f"Renamed to {done['title']!r}."
+            folders = self._store.folders()
+            hits = best_matches(words(value), folders, "name", 1)
+            if not hits:
+                return "No such folder. Folders: " + (
+                    ", ".join(f["name"] for f in folders) or "none"
+                )
+            self._store.update_conversation(chat["id"], {"folder_id": hits[0]["id"]})
+            self._push(do="library")
+            return f"Moved to folder {hits[0]['name']!r}."
+        return "Actions: list, new, open, save, off_record, clear, rename, move, new_folder."
+
+    def delete_conversation(self, title: str = "") -> str:
+        """Runs only after the user's "yes" (confirm=True in skills/app.py)."""
+        chat = self._find_chat(title)
+        if chat is None:
+            return "No such conversation."
+        self._store.delete_conversation(chat["id"])
+        self._push(do="deleted_chat", id=chat["id"])
+        return f"Deleted {chat['title']!r}."
+
+
+# The app's tools, once the server has started (see server.py). The skills in
+# skills/app.py use it, or forward the call to the server when they run in
+# Claude Code's MCP process.
+current: AppControl | None = None

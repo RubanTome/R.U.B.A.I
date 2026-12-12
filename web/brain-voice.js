@@ -1,7 +1,7 @@
 // Talk to R.U.B.A.I from the Brain page: hold Space (or click "Talk"), say
-// "find Lab 7 DNS", "sync Notion", "back to the voice page"... The server
-// understands app commands without any AI call (rubai/app_control.py); other
-// questions get an answer, read aloud with the voice picked in the settings.
+// "find Lab 7 DNS", "sync Notion", "back to the voice page"... The AI acts
+// with the app tools (rubai/app_control.py), told what this page shows; its
+// answer is read aloud with the voice picked in the settings.
 
 (() => {
   "use strict";
@@ -108,11 +108,19 @@
   }
 
   // ------------------------------------------------------------ answering
+  const brain = () => window.rubaiBrain || {};
   const handlers = {
-    brain: (cmd) => (cmd.focus ? window.rubaiBrain?.focus(cmd.focus, cmd.query) : window.rubaiBrain?.search(cmd.query)),
-    brain_sync: () => window.rubaiBrain?.sync(),
+    brain: (cmd) => brain().show?.(cmd),
+    brain_sync: () => brain().sync?.(),
+    brain_view: (cmd) => brain().view?.(cmd.tool, cmd.on),
+    brain_lobe: (cmd) => brain().lobe?.(cmd.id),
+    open_notion: () => {
+      if (!brain().openNotion?.()) show("Select a note first, or allow pop-ups for this page.");
+    },
     model: (cmd) => localStorage.setItem("rubai.model", cmd.id),
     voice: (cmd) => cmd.id && localStorage.setItem("rubai.voice", `neural:${cmd.id}`),
+    stt: (cmd) => localStorage.setItem("rubai.stt", cmd.value),
+    read_aloud: (cmd) => localStorage.setItem("rubai.readAloud", cmd.on ? "on" : "off"),
     provider: () => {},
   };
 
@@ -125,14 +133,17 @@
     }
     setState("thinking");
     show(text, "Thinking…", true);
-    const done = await Rubai.chat(text).catch((err) => ({ type: "error", detail: err.message }));
+    const screen = window.rubaiBrain?.state?.() || "page=brain";
+    const done = await Rubai.chat(text, { screen }).catch((err) => ({ type: "error", detail: err.message }));
     setState("idle");
     if (done.type !== "done") {
       show(done.detail || "Something went wrong.");
       return;
     }
     show(done.reply, text);
-    if (!Rubai.run(done.ui, done.reply, handlers, "/")) Rubai.speak(done.reply);
+    if (!Rubai.run(done.ui, done.reply, handlers, "/") && localStorage.getItem("rubai.readAloud") !== "off") {
+      Rubai.speak(done.reply);
+    }
   }
 
   // ------------------------------------------------------------ keys

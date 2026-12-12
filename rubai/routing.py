@@ -47,9 +47,14 @@ def normalize(text: str) -> str:
     return " ".join(text.lower().split())
 
 
+# Notes the app adds after the question (see app_control.py) start with this:
+# their words (note titles...) must not load a connector.
+APP_NOTE_MARKER = "\n\n[App "
+
+
 def needed_connectors(text: str) -> set[str]:
     """Names of the connectors the question talks about."""
-    clean = normalize(text)
+    clean = normalize(text.split(APP_NOTE_MARKER)[0])
     return {
         name
         for name, words in ROUTES.items()

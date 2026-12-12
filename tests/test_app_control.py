@@ -1,112 +1,68 @@
+import asyncio
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from rubai import app_control
-from rubai.app_control import HINT, best_matches, hint, parse_act, query_words, route
-from rubai.brain import ApiBrain
+from rubai import app_control, skills
+from rubai.app_control import AppControl, query_words, rank_notes
+from rubai.brain import SYSTEM_PROMPT, ApiBrain
 from rubai.routing import needed_connectors
 from rubai.server import create_app
-from tests.conftest import response, text_block
+from tests.conftest import response, text_block, tool_use_block
 
 GRAPH = {
     "nodes": [
-        {"id": "net", "title": "Networks", "parent": None, "degree": 9},
-        {"id": "l6", "title": "Labo 6 - DHCP", "parent": "net", "degree": 2},
+        {"id": "net", "title": "Réseaux", "parent": None, "degree": 9},
+        *[
+            {"id": f"l{i}", "title": f"Labo {i} - Topic {i}", "parent": "net", "degree": 1}
+            for i in range(1, 12)
+            if i != 7
+        ],
         {"id": "l7", "title": "Labo 7 - DNS", "parent": "net", "degree": 3},
-        {"id": "l70", "title": "Labo 70 notes", "parent": "net", "degree": 1},
+        {"id": "l7b", "title": "Labo 7 notes", "parent": "net", "degree": 1},
+        {"id": "ex", "title": "Exam prep", "parent": "net", "degree": 1,
+         "excerpt": "Revise the DNS resolver and DHCP leases"},
         {"id": "trip", "title": "Summer trip", "parent": None, "degree": 1},
     ],
     "links": [],
-    "lobes": [],
-}
+    "lobes": [{"id": "net", "title": "Réseaux"}, {"id": "trip", "title": "Summer trip"}],
+}  # fmt: skip
+
+APP_TOOLS = [
+    "app_find_notes", "app_open_note", "app_go", "app_brain", "app_settings",
+    "app_conversations", "app_delete_conversation",
+]  # fmt: skip
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        (
-            "Va dans la section brain et cherche dans le brain où est la page "
-            "labo 7 par exemple DNS",
-            ("find", "labo 7 dns"),
-        ),
-        ("trouve labo sept DNS dans le cerveau", ("find", "labo 7 dns")),
-        ("Go to the brain and find lab 7 DNS", ("find", "lab 7 dns")),
-        ("où est la note cours de réseau ?", ("find", "cours reseau")),
-        ("va dans le brain", ("open", "brain")),
-        ("retourne à l'accueil", ("open", "voice")),
-        ("ouvre les réglages", ("open", "settings")),
-        ("ferme les réglages", ("open", "close")),
-        ("synchronise le brain", ("sync", "")),
-        ("mets à jour mes notes Notion", ("sync", "")),
-        ("mets une voix d'homme", ("voice", "man")),
-        ("prends une voix féminine", ("voice", "woman")),
-        ("change de voix", ("voice", "next")),
-        ("prends la voix de Henri", ("voice", "henri")),
-        ("passe sur Haiku", ("model", "haiku")),
-        ("switch to sonnet", ("model", "sonnet")),
-        ("reprends le modèle par défaut", ("model", "default")),
-        ("utilise Ollama", ("provider", "ollama")),
-        ("nouvelle conversation", ("new_chat", "")),
-        ("ouvre la conversation sur les vacances", ("open_chat", "vacances")),
-        ("sauvegarde cette conversation", ("save_chat", "")),
-        ("efface la conversation", ("clear_chat", "")),
-        ("repasse en mode privé", ("off_record", "")),
-    ],
-)
-def test_route_commands(text, expected):
-    assert route(text) == expected
+class FakeStore:
+    def __init__(self):
+        self.chats = [{"id": 4, "title": "Vacances en Italie", "folder_id": None}]
+        self.folder_list = [{"id": 1, "name": "École"}]
 
+    def conversations(self):
+        return self.chats
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "quel temps fait-il demain ?",
-        "envoie un mail à Paul",
-        "résume ma page Notion labo 7",
-        "c'est quoi un modèle de langage ?",
-        "raconte-moi une blague",
-        "qu'est-ce que j'ai à l'agenda lundi",
-    ],
-)
-def test_questions_are_not_commands(text):
-    assert route(text) is None
+    def folders(self):
+        return self.folder_list
 
+    def update_conversation(self, cid, changes):
+        chat = next(c for c in self.chats if c["id"] == cid)
+        chat.update(changes)
+        return chat
 
-def test_long_sentences_go_to_the_brain():
-    assert route("va dans le brain " + "et puis " * 20) is None
+    def create_folder(self, name):
+        folder = {"id": len(self.folder_list) + 1, "name": name or "New folder"}
+        self.folder_list.append(folder)
+        return folder
 
-
-def test_hint_only_for_app_sentences():
-    assert hint("raconte-moi une blague") is None
-    assert hint("tu peux zoomer sur le cerveau ?") == HINT
-    # The hint must not load a connector by itself (see routing.py).
-    assert needed_connectors(HINT) == set()
-    # About a hundred tokens (a token is about four characters).
-    assert len(HINT) < 600
-
-
-def test_parse_act():
-    assert parse_act("ACT find labo 7 dns") == ("find", "labo 7 dns")
-    assert parse_act("`ACT: new_chat`") == ("new_chat", "")
-    assert parse_act("act open-chat vacances.") == ("open_chat", "vacances")
-    assert parse_act("Bonjour, je vais bien.") is None
-    assert parse_act("") is None
-
-
-def test_best_matches_handles_spoken_numbers_and_typos():
-    nodes = GRAPH["nodes"]
-    assert best_matches(query_words("labo sept dns"), nodes)[0]["id"] == "l7"
-    assert best_matches(query_words("labot 7 DNS"), nodes)[0]["id"] == "l7"
-    # "7" never matches "70".
-    assert [n["id"] for n in best_matches(["labo", "70"], nodes)] == ["l70"]
-    assert best_matches(query_words("piscine"), nodes) == []
+    def delete_conversation(self, cid):
+        self.chats = [c for c in self.chats if c["id"] != cid]
 
 
 def make_control(**overrides):
-    switched = []
-    synced = []
+    switched, synced = [], []
     values = {
-        "language": "fr-FR",
         "graph": lambda: GRAPH,
         "sync": lambda: synced.append(True),
         "voices": lambda: [
@@ -118,57 +74,191 @@ def make_control(**overrides):
             {"id": "haiku", "label": "Haiku"},
         ],
         "providers": lambda: [
-            {"id": "claude-code", "label": "Claude Code (your Claude plan)"},
-            {"id": "ollama", "label": "Ollama (local, free)"},
+            {
+                "id": "claude-code",
+                "label": "Claude Code (your Claude plan)",
+                "ready": True,
+            },
+            {"id": "ollama", "label": "Ollama (local, free)", "ready": False},
         ],
         "switch_provider": switched.append,
-        "conversations": lambda: [{"id": 4, "title": "Vacances en Italie"}],
+        "store": FakeStore(),
     }
     values.update(overrides)
-    return app_control.AppControl(**values), switched, synced
+    control = AppControl(**values)
+    control.begin()
+    return control, switched, synced
 
 
-def test_find_note_opens_the_brain_on_it():
+# ------------------------------------------------------------ search
+
+
+def test_query_cleanup():
+    assert query_words("le labo set D N S") == ["labo", "7", "dns"]
+    assert query_words("Labo 7 - D.N.S.") == ["labo", "7", "dns"]
+
+
+def test_rank_notes():
+    assert rank_notes(["labo", "7", "dns"], GRAPH["nodes"])[0][2]["id"] == "l7"
+    # A word only in the first lines counts less.
+    ranked = rank_notes(["resolver"], GRAPH["nodes"])
+    assert ranked[0][2]["id"] == "ex" and ranked[0][0] == 0.5
+
+
+def test_find_notes_lists_candidates_for_the_ai():
     control, _, _ = make_control()
-    out = control.run("find", "labo 7 dns")
-    assert out.ui == [{"do": "brain", "focus": "l7", "query": "labo 7 dns"}]
-    assert "Labo 7 - DNS" in out.reply and "Networks" in out.reply
+    text = control.call("app_find_notes", {"query": "labo 7"})
+    lines = text.splitlines()
+    assert "l7 | Labo 7 - DNS (in Réseaux)" in lines
+    assert len(lines) <= app_control.MAX_RESULTS
+    # Not on the Brain page: nothing moves until the AI opens a note.
+    assert control.finish() == []
 
 
-def test_find_note_not_found_or_empty_brain():
+def test_find_notes_lights_candidates_on_the_brain_page():
     control, _, _ = make_control()
-    out = control.run("find", "piscine")
-    assert out.ui == [{"do": "brain", "query": "piscine"}]
-    assert "piscine" in out.reply
-    empty, _, _ = make_control(graph=lambda: None)
-    assert empty.run("find", "labo").ui == [{"do": "navigate", "to": "/brain"}]
+    control.begin(screen="page=brain")
+    control.call("app_find_notes", {"query": "labo 7"})
+    ui = control.finish()
+    assert ui[0]["do"] == "brain" and "l7" in ui[0]["candidates"]
 
 
-def test_settings_actions():
-    control, switched, synced = make_control()
-    assert control.run("voice", "man").ui[0]["id"] == "fr-FR-HenriNeural"
-    assert control.run("voice", "denise").ui[0]["id"] == "fr-FR-DeniseNeural"
-    assert control.run("voice", "next").ui == [{"do": "voice", "next": True}]
-    assert control.run("voice", "zorglub").ui == []
-    assert control.run("model", "haiku").ui == [{"do": "model", "id": "haiku"}]
-    assert control.run("model", "default").ui == [{"do": "model", "id": ""}]
-    assert control.run("model", "opus").ui == []
-    assert control.run("provider", "ollama").ui == [{"do": "provider"}]
-    assert switched == ["ollama"]
-    assert control.run("provider", "nope").ui == []
-    assert control.run("sync").ui == [{"do": "brain_sync"}]
+def test_find_notes_with_a_misheard_name():
+    control, _, _ = make_control()
+    text = control.call("app_find_notes", {"query": "laboratoire sept des haines"})
+    assert "Labo 7 - DNS" in text
+
+
+def test_find_notes_empty_brain():
+    control, _, _ = make_control(graph=lambda: None)
+    assert "empty" in control.call("app_find_notes", {"query": "x"})
+
+
+def test_open_note():
+    control, _, _ = make_control()
+    assert "Labo 7 - DNS" in control.call("app_open_note", {"id": "l7"})
+    assert control.finish() == [{"do": "brain", "focus": "l7", "query": "Labo 7 - DNS"}]
+    assert "Unknown" in control.call("app_open_note", {"id": "nope"})
+
+
+# ------------------------------------------------------------ other tools
+
+
+def test_pages_and_brain_views():
+    control, _, synced = make_control()
+    control.call("app_go", {"to": "brain"})
+    control.call("app_go", {"to": "settings"})
+    control.call("app_brain", {"action": "labels_off"})
+    control.call("app_brain", {"action": "whole_brain"})
+    control.call("app_brain", {"action": "lobe", "lobe": "reseaux"})
+    control.call("app_brain", {"action": "sync"})
+    assert control.finish() == [
+        {"do": "navigate", "to": "/brain"},
+        {"do": "panel", "name": "settings"},
+        {"do": "brain_view", "tool": "labels", "on": False},
+        {"do": "brain_view", "tool": "home"},
+        {"do": "brain_lobe", "id": "net"},
+        {"do": "brain_sync"},
+    ]
     assert synced == [True]
-    assert control.run("open_chat", "italie").ui == [{"do": "open_chat", "id": 4}]
-    assert control.run("unknown") is None
+    assert "Lobes:" in control.call("app_brain", {"action": "lobe", "lobe": "zzz"})
 
 
-def test_sync_without_notion_explains():
-    def fail():
-        raise RuntimeError("no token")
+def test_settings_list_then_set():
+    control, switched, _ = make_control()
+    assert "Henri (male)" in control.call("app_settings", {"setting": "voice"})
+    control.call("app_settings", {"setting": "voice", "value": "man"})
+    control.call("app_settings", {"setting": "model", "value": "haiku"})
+    control.call("app_settings", {"setting": "speech", "value": "whisper"})
+    control.call("app_settings", {"setting": "read_aloud", "value": "off"})
+    assert "ollama (not set up)" in control.call(
+        "app_settings", {"setting": "provider"}
+    )
+    control.call("app_settings", {"setting": "provider", "value": "Ollama"})
+    assert switched == []  # only once the answer is done
+    ui = control.finish()
+    assert switched == ["ollama"]
+    assert ui == [
+        {"do": "voice", "id": "fr-FR-HenriNeural"},
+        {"do": "model", "id": "haiku"},
+        {"do": "stt", "value": "local"},
+        {"do": "read_aloud", "on": False},
+        {"do": "provider"},
+    ]
 
-    control, _, _ = make_control(sync=fail)
-    out = control.run("sync")
-    assert out.ui == [] and "RUBAI_NOTION_TOKEN" in out.reply
+
+def test_conversations():
+    control, _, _ = make_control()
+    assert "Vacances en Italie" in control.call("app_conversations", {"action": "list"})
+    control.call("app_conversations", {"action": "open", "value": "italie"})
+    assert control.finish() == [{"do": "open_chat", "id": 4}]
+    control.begin(conversation_id=4)
+    control.call("app_conversations", {"action": "rename", "value": "Voyage"})
+    control.call("app_conversations", {"action": "move", "value": "ecole"})
+    control.call("app_conversations", {"action": "new_folder", "value": "Projets"})
+    store = control._store
+    assert store.chats[0] == {"id": 4, "title": "Voyage", "folder_id": 1}
+    assert store.folder_list[-1]["name"] == "Projets"
+    control.begin()
+    reply = control.call("app_conversations", {"action": "rename", "value": "x"})
+    assert "off the record" in reply
+
+
+def test_unknown_tool_and_bad_arguments():
+    control, _, _ = make_control()
+    assert "unknown" in control.call("nope", {})
+    assert "wrong arguments" in control.call("app_go", {"where": "x"})
+
+
+# ------------------------------------------------------------ as skills
+
+
+def test_app_tools_are_skills_for_every_brain():
+    names = [s.name for s in skills.all_skills()]
+    for name in APP_TOOLS:
+        assert name in names
+    assert skills.get_skill("app_delete_conversation").confirm is True
+    assert not skills.get_skill("app_open_note").confirm
+    # Short on purpose: sent with every question.
+    for name in APP_TOOLS:
+        assert len(skills.get_skill(name).description) < 80
+    assert "app_find_notes" in SYSTEM_PROMPT
+
+
+def test_mcp_server_exposes_the_app_tools():
+    from rubai.skills.mcp_server import build_server
+
+    tools = asyncio.run(build_server().list_tools())
+    by_name = {t.name: t for t in tools}
+    assert set(APP_TOOLS) <= set(by_name)
+    assert "brain" in str(by_name["app_go"].input_schema)
+
+
+def test_skill_forwards_to_the_server_from_the_mcp_process(monkeypatch):
+    app = create_app(
+        ApiBrain(client=object()), transcriber=object(), notion=FakeNotion()
+    )
+    client = TestClient(app)
+    monkeypatch.setattr(app_control, "current", None)  # as in the MCP process
+
+    def post(url, json, timeout):
+        res = client.post("/api/app-tool", json=json)
+        return httpx.Response(
+            res.status_code, json=res.json(), request=httpx.Request("POST", url)
+        )
+
+    monkeypatch.setattr(httpx, "post", post)
+    assert "l7 | Labo 7 - DNS" in skills.run_skill(
+        "app_find_notes", {"query": "labo 7 dns"}
+    )
+
+
+def test_screen_line_does_not_load_connectors():
+    text = "ouvre-la\n\n[App screen] page=brain; note=Notes de cours"
+    assert needed_connectors(text) == set()
+
+
+# ------------------------------------------------------------ full loop
 
 
 class FakeNotion:
@@ -188,47 +278,76 @@ def make_client(fake_client, *responses):
     return TestClient(app), brain
 
 
-def test_chat_runs_commands_without_the_brain(fake_client):
-    client, brain = make_client(fake_client)  # no scripted answer: no call allowed
-    res = client.post("/api/chat", json={"text": "trouve labo 7 DNS dans le brain"})
+def test_the_ai_searches_then_opens_the_note(fake_client):
+    client, brain = make_client(
+        fake_client,
+        response(
+            [tool_use_block("app_find_notes", {"query": "labo 7 dns"}, id="t1")],
+            stop_reason="tool_use",
+        ),
+        response(
+            [tool_use_block("app_open_note", {"id": "l7"}, id="t2")],
+            stop_reason="tool_use",
+        ),
+        response([text_block("Voilà, le labo 7 DNS est ouvert.")]),
+    )
+    res = client.post(
+        "/api/chat",
+        json={
+            "text": "va chercher dans brain le labo set D N S",
+            "screen": "page=voice; conversation=off the record",
+        },
+    )
     data = res.json()
     assert res.status_code == 200
-    assert data["local"] is True
-    assert data["steps"] == 0 and data["usage"]["total"] == 0
-    assert data["ui"][0]["focus"] == "l7"
-    assert brain.history == []
+    assert data["reply"] == "Voilà, le labo 7 DNS est ouvert."
+    assert data["ui"] == [{"do": "brain", "focus": "l7", "query": "Labo 7 - DNS"}]
+    assert data["steps"] == 3
+    calls = brain._client.calls
+    assert "[App screen] page=voice" in str(calls[0]["messages"][0]["content"])
+    # The AI saw the candidates returned by the search.
+    assert "l7 | Labo 7 - DNS" in str(calls[1]["messages"])
+    assert set(APP_TOOLS) <= {t["name"] for t in calls[0]["tools"]}
+
+
+def test_deleting_waits_for_yes(fake_client, tmp_path):
+    client, brain = make_client(
+        fake_client,
+        response(
+            [tool_use_block("app_delete_conversation", {"title": ""}, id="t1")],
+            stop_reason="tool_use",
+        ),
+        response([text_block("Tu confirmes la suppression ?")]),
+    )
+    brain.workdir = tmp_path
+    conv = client.post("/api/conversations", json={"title": "A supprimer"}).json()
+    data = client.post(
+        "/api/chat",
+        json={"text": "supprime cette conversation", "conversation_id": conv["id"]},
+    ).json()
+    assert data["ui"] == []
+    assert client.get(f"/api/conversations/{conv['id']}").status_code == 200
+    # The tool was refused: the AI has to ask first.
+    assert "confirmation" in str(brain._client.calls[1]["messages"])
 
 
 def test_chat_stream_sends_ui_commands(fake_client):
-    client, _ = make_client(fake_client)
-    with client.stream("POST", "/api/chat/stream", json={"text": "passe sur haiku"}) as res:
-        body = "".join(res.iter_text())
-    assert '"do": "model"' in body and '"local": true' in body
-
-
-def test_brain_answers_with_an_action(fake_client):
-    client, brain = make_client(
-        fake_client, response([text_block("ACT find labo 7 dns")])
+    client, _ = make_client(
+        fake_client,
+        response(
+            [tool_use_block("app_settings", {"setting": "model", "value": "haiku"})],
+            stop_reason="tool_use",
+        ),
+        response([text_block("C'est fait.")]),
     )
-    res = client.post("/api/chat", json={"text": "tu peux me zoomer le cerveau ?"})
-    data = res.json()
-    assert data["ui"][0]["focus"] == "l7"
-    assert "Labo 7 - DNS" in data["reply"]
-    # The hint went to the model with the question.
-    sent = brain._client.calls[0]["messages"][0]["content"]
-    assert "[App control]" in str(sent)
+    with client.stream(
+        "POST", "/api/chat/stream", json={"text": "passe sur haiku"}
+    ) as res:
+        body = "".join(res.iter_text())
+    assert '"do": "model"' in body and '"id": "haiku"' in body
 
 
-def test_plain_questions_get_no_hint(fake_client):
-    client, brain = make_client(fake_client, response([text_block("Une blague !")]))
-    data = client.post("/api/chat", json={"text": "raconte une blague"}).json()
-    assert data["reply"] == "Une blague !" and data["ui"] == []
-    assert "[App control]" not in str(brain._client.calls[0]["messages"])
-
-
-def test_command_endpoint(fake_client):
+@pytest.mark.parametrize("bad", [{"tool": "x" * 100}, {"arguments": {}}])
+def test_app_tool_endpoint_validates(fake_client, bad):
     client, _ = make_client(fake_client)
-    data = client.post("/api/command", json={"action": "open", "argument": "brain"})
-    assert data.json()["ui"] == [{"do": "navigate", "to": "/brain"}]
-    bad = client.post("/api/command", json={"action": "format_disk"})
-    assert bad.status_code == 400
+    assert client.post("/api/app-tool", json=bad).status_code == 422

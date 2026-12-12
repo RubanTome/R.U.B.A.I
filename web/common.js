@@ -1,9 +1,8 @@
 // Shared by every page (Voice and Brain): the token meter in the corner, the
 // voice commands that move from one page to another, and a small voice helper.
 //
-// Voice commands ("go to the brain and find Lab 7", "switch to Haiku"...) are
-// understood by the server (rubai/app_control.py). It answers with a short
-// sentence and "UI commands" such as {"do": "brain", "focus": "<note id>"}.
+// The AI drives the app with its tools (rubai/app_control.py): with its
+// answer, the server sends "UI commands" such as {"do": "brain", "focus": id}.
 // Each page runs the commands it knows; the others are handed to the page
 // that knows them: they are kept in sessionStorage, the browser goes there,
 // and that page runs them (and says the sentence) as soon as it is loaded.
@@ -14,32 +13,32 @@
   const STASH = "rubai.pending";
   const KEEP = "rubai.keep";
   const SESSION = "rubai.sessionTokens";
+  const ANSWER = "rubai.answerTokens";
   const fmt = (n) => Number(n || 0).toLocaleString();
 
   // --------------------------------------------------------- token meter
   // A discreet line in the bottom-left corner: tokens of the answer being
-  // written (live), then of the whole conversation. "local" = the app did it
-  // alone, without any model: 0 token.
+  // written (live), then of the whole conversation.
   const meter = document.createElement("div");
   meter.className = "token-meter";
   meter.setAttribute("role", "status");
-  meter.title = "Tokens used by the AI: this answer · this conversation. 0 when R.U.B.A.I did it on its own.";
+  meter.title = "Tokens used by the AI: this answer (live) · this conversation.";
   meter.innerHTML = '<span class="tm-dot" aria-hidden="true"></span><span class="tm-answer">0 tok</span><span class="tm-sep">·</span><span class="tm-session"></span>';
   const answerEl = meter.querySelector(".tm-answer");
   const sessionEl = meter.querySelector(".tm-session");
 
-  function showMeter({ usage, session, live = false, local = false } = {}) {
-    if (usage) answerEl.textContent = local ? "0 · local" : `${fmt(usage.total)} tok`;
+  function showMeter({ usage, session, live = false } = {}) {
+    if (usage) sessionStorage.setItem(ANSWER, String(usage.total || 0));
+    answerEl.textContent = `${fmt(sessionStorage.getItem(ANSWER))} tok`;
     if (session) sessionStorage.setItem(SESSION, String(session.total || 0));
     const total = Number(sessionStorage.getItem(SESSION) || 0);
     sessionEl.textContent = `session ${fmt(total)}`;
     meter.classList.toggle("live", !!live);
-    meter.classList.toggle("local", !!local);
   }
 
   function resetMeter() {
     sessionStorage.setItem(SESSION, "0");
-    answerEl.textContent = "0 tok";
+    sessionStorage.setItem(ANSWER, "0");
     showMeter();
   }
 
@@ -78,7 +77,8 @@
         handler(cmd);
         continue;
       }
-      goTo(cmd.do === "brain" || cmd.do === "brain_sync" ? "/brain" : home, reply, list.slice(i));
+      const brainCommand = cmd.do.startsWith("brain") || cmd.do === "open_notion";
+      goTo(brainCommand ? "/brain" : home, reply, list.slice(i));
       return true;
     }
     return false;
@@ -122,7 +122,7 @@
     const done = await readEvents(res, (event) => {
       if (event.type === "usage") showMeter({ usage: event.usage, live: true });
     });
-    if (done.type === "done") showMeter({ usage: done.usage, session: done.session_usage, local: done.local });
+    if (done.type === "done") showMeter({ usage: done.usage, session: done.session_usage });
     else showMeter();
     return done;
   }

@@ -443,7 +443,12 @@ class ClaudeCodeBrain:
                     "env": {
                         "PYTHONPATH": str(ROOT),
                         "RUBAI_WORKDIR": str(self.workdir),
+                        # The app tools forward their calls to this server.
+                        "RUBAI_URL": f"http://127.0.0.1:{settings.port}",
                     },
+                    # The app tools are loaded with every question (short,
+                    # and cached): no ToolSearch step before driving the app.
+                    "alwaysLoad": True,
                 }
             }
         }

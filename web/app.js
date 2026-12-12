@@ -398,7 +398,7 @@
       const res = await fetch("/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, model: modelSelect.value || null, conversation_id: askedIn }),
+        body: JSON.stringify({ text, model: modelSelect.value || null, conversation_id: askedIn, screen: screenLine() }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -414,7 +414,6 @@
         lastReplyEl.textContent = data.reply;
         lastReplyEl.hidden = false;
       }
-      if (data.local) Rubai.showMeter({ usage: data.usage, local: true });
       if (data.model) $("model").textContent = data.model;
       if (askedIn !== null) refreshLibrary();
       // App commands ("open the brain on Lab 7", "switch to Haiku"...): when
@@ -1263,6 +1262,12 @@
     if (state === "idle" || state === "speaking") send(text);
   });
 
+  // What the user is looking at, in one line for the AI (a few tokens).
+  function screenLine() {
+    const talk = conversationId === null ? "off the record" : `saved "${conversationTitle}"`;
+    return `page=voice; conversation=${talk}; panel=${openSheet || "none"}; model=${modelSelect.value || "default"}`;
+  }
+
   // ------------------------------------------------- voice commands (UI)
   // What the server asks the page to do after an app command (see common.js
   // and rubai/app_control.py). Commands for the Brain go to the Brain page.
@@ -1306,7 +1311,24 @@
     off_record: () => goEphemeral(),
     save_chat: () => saveEphemeral().catch(fail),
     clear_chat: () => clearEphemeral(),
+    stt: (cmd) => {
+      sttSelect.value = cmd.value;
+      localStorage.setItem("rubai.stt", cmd.value);
+      applySttChoice();
+    },
+    read_aloud: (cmd) => {
+      voiceToggle.checked = cmd.on;
+      localStorage.setItem("rubai.readAloud", cmd.on ? "on" : "off");
+    },
+    // A conversation renamed, moved or deleted, or a folder created, by voice:
+    // refreshLibrary also updates the title or leaves a deleted conversation.
+    library: () => refreshLibrary(),
+    deleted_chat: () => refreshLibrary(),
   };
+  voiceToggle.checked = localStorage.getItem("rubai.readAloud") !== "off";
+  voiceToggle.addEventListener("change", () =>
+    localStorage.setItem("rubai.readAloud", voiceToggle.checked ? "on" : "off"),
+  );
 
   // ------------------------------------------------------------ startup
   savingToggle.checked = saving;
