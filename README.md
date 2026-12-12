@@ -100,9 +100,9 @@ The **Voice** menu picks the voice that reads answers:
 
 ## Which Claude model answers?
 
-Pick it with the **Model** menu at the top of the app: Default, Opus (the
-smartest), Sonnet (balanced) or Haiku (the fastest). Your choice is remembered,
-and the exact model that answered is shown next to the R.U.B.A.I title.
+Pick it with the **Model** menu in the settings (gear icon, top right):
+Default, Opus (the smartest), Sonnet (balanced) or Haiku (the fastest). Your
+choice is remembered, and the exact model that answered is shown under it.
 
 - **Default** in subscription mode is your Claude Code default model (type
   `/model` inside `claude` to see or change it). In API mode it is
@@ -149,8 +149,8 @@ Good to know about the subscription mode:
 
 ## Token counter
 
-Under the reactor, R.U.B.A.I shows the tokens Claude uses, live while it
-answers (in amber), then the final count (in cyan):
+In the settings (gear icon), **Usage** shows the tokens the brain uses, live
+while it answers (in amber), then the final count:
 
 - **Answer**: all the tokens of the last answer, added up over its steps;
 - **new**: tokens read for the first time or written, which count fully
@@ -160,7 +160,7 @@ answers (in amber), then the final count (in cyan):
 - **steps**: calls to Claude for this answer. Each tool round (search your
   calendar, then open an event...) is one more step, and each step re-reads
   the whole context, so the totals grow quickly with the number of steps;
-- **Session**: the total since the last "New conversation".
+- **This conversation**: the total since the conversation started.
 
 To keep answers light, R.U.B.A.I:
 
@@ -221,16 +221,47 @@ Good to know:
 
 ## Usage
 
+The home page is only the voice assistant: the orb in the middle. Everything
+else slides in when you ask for it:
+
+- **Exchanges** (bottom right, or **T**): what you said and what R.U.B.A.I
+  answered;
+- **Conversations** (top left): saved conversations and folders;
+- **Settings** (top right): brain, model, speech, voice and token usage.
+
 | Action | Effect |
 |---|---|
 | Hold **Space** | Talk (release to send) |
 | **Enter** | Start / stop listening (hands-free) |
-| Click the reactor | Same as Enter |
-| **Esc** | Stop R.U.B.A.I's voice |
-| Text field at the bottom | Type instead of talking |
+| Click the orb | Same as Enter |
+| **Esc** | Stop R.U.B.A.I's voice, or close a panel |
+| **T** | Show / hide the exchanges |
+| **/** or the text field at the bottom | Type instead of talking |
 
-Reactor colors: blue = waiting, red = listening, purple = thinking,
-orange = speaking.
+Orb colors: ice blue = waiting, coral = listening, lilac = thinking,
+honey = speaking.
+
+### Off the record or saved conversations
+
+By default you are **off the record**: you talk, it answers, and nothing is
+saved. The exchanges stay on screen until you clear them or close the page.
+
+To keep conversations, open **Conversations** and turn on **Save
+conversations**. Then you can:
+
+- start a **New conversation**, or **Save as a conversation** what you just
+  said off the record (from the Exchanges panel);
+- switch between conversations: each one keeps its own context with the
+  brain, so you can pick one up days later;
+- create **folders**, rename, move (menu or drag and drop) and delete
+  conversations. Deleting a folder keeps its conversations.
+
+Everything is stored on your computer, in `~/.rubai/rubai.db` (SQLite). A
+conversation continues best with the brain that started it: with another
+brain, R.U.B.A.I replays its text instead (Claude Code starts fresh).
+
+Typed commands: `/new` (new saved conversation), `/off` (back off the
+record), `/save` (save the off-the-record exchanges), `/clear` (forget them).
 
 ## Run it on a home server (Docker)
 
