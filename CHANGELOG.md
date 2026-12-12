@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.0](https://github.com/RubanTome/R.U.B.A.I/compare/rubai-v0.1.0...rubai-v0.2.0) (2026-12-12)
+
+
+### ✨ Features
+
+* only load the connectors a question talks about ([#19](https://github.com/RubanTome/R.U.B.A.I/issues/19)) ([c84070c](https://github.com/RubanTome/R.U.B.A.I/commit/c84070c0f1568d6ae33ad9e0787f87a89e808f68))
+
+
+### ⚡ Performance
+
+* cut the tokens of each answer by loading connector tools on demand ([#15](https://github.com/RubanTome/R.U.B.A.I/issues/15)) ([d4cc20e](https://github.com/RubanTome/R.U.B.A.I/commit/d4cc20e98edc876467fc76ffe0c636d5b1361cfe))
+* cut the tokens of each answer further ([#17](https://github.com/RubanTome/R.U.B.A.I/issues/17)) ([ae39113](https://github.com/RubanTome/R.U.B.A.I/commit/ae39113a6cf6ecd3f3eca6e78bcfe73c9d61ad4e))
+* turn off unused connectors and thinking for good ([#18](https://github.com/RubanTome/R.U.B.A.I/issues/18)) ([49dbbec](https://github.com/RubanTome/R.U.B.A.I/commit/49dbbec635d5a2066e7a8a9102cbdf872b9fa282))
+
 ## 0.1.0 (2026-12-12)
 
 
