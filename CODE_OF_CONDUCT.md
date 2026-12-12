@@ -1,52 +1,83 @@
-# Code de conduite
+# Contributor Covenant Code of Conduct
 
-Ce code de conduite est adapté du [Contributor Covenant](https://www.contributor-covenant.org/fr/version/2/1/code_of_conduct/), version 2.1.
+## Our Pledge
 
-## Notre engagement
+We as members, contributors, and leaders pledge to make participation in our community a harassment-free experience for everyone, regardless of age, body size, visible or invisible disability, ethnicity, sex characteristics, gender identity and expression, level of experience, education, socio-economic status, nationality, personal appearance, race, caste, color, religion, or sexual identity and orientation.
 
-En tant que membres, contributeurs et mainteneurs, nous nous engageons à faire de la participation à ce projet une expérience exempte de harcèlement pour tout le monde, quels que soient l'âge, la taille, le handicap visible ou invisible, l'origine ethnique, les caractéristiques sexuelles, l'identité et l'expression de genre, le niveau d'expérience, l'éducation, le statut socio-économique, la nationalité, l'apparence physique, la couleur de peau, la religion ou l'orientation sexuelle.
+We pledge to act and interact in ways that contribute to an open, welcoming, diverse, inclusive, and healthy community.
 
-Nous nous engageons à agir et interagir de manière à contribuer à une communauté ouverte, accueillante, diversifiée, inclusive et saine.
+## Our Standards
 
-## Nos standards
+Examples of behavior that contributes to a positive environment for our community include:
 
-Exemples de comportements qui contribuent à un environnement positif :
+* Demonstrating empathy and kindness toward other people
+* Being respectful of differing opinions, viewpoints, and experiences
+* Giving and gracefully accepting constructive feedback
+* Accepting responsibility and apologizing to those affected by our mistakes, and learning from the experience
+* Focusing on what is best not just for us as individuals, but for the overall community
 
-- Faire preuve d'empathie et de bienveillance envers les autres
-- Respecter les opinions, points de vue et expériences différents
-- Donner et recevoir avec élégance des critiques constructives
-- Assumer ses erreurs, s'excuser auprès des personnes concernées et en tirer des leçons
-- Privilégier ce qui est le mieux pour la communauté dans son ensemble
+Examples of unacceptable behavior include:
 
-Exemples de comportements inacceptables :
+* The use of sexualized language or imagery, and sexual attention or advances of any kind
+* Trolling, insulting or derogatory comments, and personal or political attacks
+* Public or private harassment
+* Publishing others' private information, such as a physical or email address, without their explicit permission
+* Other conduct which could reasonably be considered inappropriate in a professional setting
 
-- L'utilisation de langage ou d'images à caractère sexuel, et les avances sexuelles de toute nature
-- Le trolling, les commentaires insultants ou désobligeants, et les attaques personnelles ou politiques
-- Le harcèlement public ou privé
-- La publication d'informations privées d'autrui (adresse, e-mail, etc.) sans leur permission explicite
-- Tout autre comportement qui pourrait raisonnablement être considéré comme inapproprié dans un cadre professionnel
+## Enforcement Responsibilities
 
-## Responsabilités d'application
+Community leaders are responsible for clarifying and enforcing our standards of acceptable behavior and will take appropriate and fair corrective action in response to any behavior that they deem inappropriate, threatening, offensive, or harmful.
 
-Les mainteneurs sont chargés de clarifier et de faire respecter ces standards, et prendront des mesures correctives appropriées et équitables en réponse à tout comportement jugé inapproprié, menaçant, offensant ou nuisible.
+Community leaders have the right and responsibility to remove, edit, or reject comments, commits, code, wiki edits, issues, and other contributions that are not aligned to this Code of Conduct, and will communicate reasons for moderation decisions when appropriate.
 
-Ils ont le droit de supprimer, modifier ou rejeter les commentaires, commits, code, issues et autres contributions qui ne respectent pas ce code de conduite, et expliqueront les raisons de leurs décisions de modération si nécessaire.
+## Scope
 
-## Portée
+This Code of Conduct applies within all community spaces, and also applies when an individual is officially representing the community in public spaces. Examples of representing our community include using an official e-mail address, posting via an official social media account, or acting as an appointed representative at an online or offline event.
 
-Ce code de conduite s'applique dans tous les espaces du projet (issues, pull requests, discussions) ainsi que lorsqu'une personne représente officiellement le projet dans des espaces publics.
+## Enforcement
 
-## Signalement
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement by contacting the project maintainer, [@RubanTome](https://github.com/RubanTome), privately through their GitHub profile. All complaints will be reviewed and investigated promptly and fairly.
 
-Les cas de comportement abusif, de harcèlement ou tout autre comportement inacceptable peuvent être signalés en privé au mainteneur du projet, [@RubanTome](https://github.com/RubanTome), via son profil GitHub. Toutes les plaintes seront examinées rapidement et équitablement, dans le respect de la vie privée de la personne qui signale.
+All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 
-## Mesures correctives
+## Enforcement Guidelines
 
-1. **Correction** : pour un langage inapproprié ou un comportement jugé non professionnel. Un avertissement privé et écrit, avec une explication de la nature du problème.
-2. **Avertissement** : pour une infraction isolée ou une série d'actions. Un avertissement avec des conséquences en cas de récidive, et une interdiction temporaire d'interagir avec les personnes concernées.
-3. **Exclusion temporaire** : pour une violation grave. Une interdiction temporaire de toute interaction avec la communauté.
-4. **Exclusion définitive** : pour un schéma répété de violations, du harcèlement ou de l'agressivité envers une personne. Une interdiction permanente de toute interaction publique au sein du projet.
+Community leaders will follow these Community Impact Guidelines in determining the consequences for any action they deem in violation of this Code of Conduct:
+
+### 1. Correction
+
+**Community Impact**: Use of inappropriate language or other behavior deemed unprofessional or unwelcome in the community.
+
+**Consequence**: A private, written warning from community leaders, providing clarity around the nature of the violation and an explanation of why the behavior was inappropriate. A public apology may be requested.
+
+### 2. Warning
+
+**Community Impact**: A violation through a single incident or series of actions.
+
+**Consequence**: A warning with consequences for continued behavior. No interaction with the people involved, including unsolicited interaction with those enforcing the Code of Conduct, for a specified period of time. This includes avoiding interactions in community spaces as well as external channels like social media. Violating these terms may lead to a temporary or permanent ban.
+
+### 3. Temporary Ban
+
+**Community Impact**: A serious violation of community standards, including sustained inappropriate behavior.
+
+**Consequence**: A temporary ban from any sort of interaction or public communication with the community for a specified period of time. No public or private interaction with the people involved, including unsolicited interaction with those enforcing the Code of Conduct, is allowed during this period. Violating these terms may lead to a permanent ban.
+
+### 4. Permanent Ban
+
+**Community Impact**: Demonstrating a pattern of violation of community standards, including sustained inappropriate behavior, harassment of an individual, or aggression toward or disparagement of classes of individuals.
+
+**Consequence**: A permanent ban from any sort of public interaction within the community.
 
 ## Attribution
 
-Ce code de conduite est adapté du [Contributor Covenant](https://www.contributor-covenant.org), version 2.1, disponible sur https://www.contributor-covenant.org/version/2/1/code_of_conduct.html. Les lignes directrices sur les mesures correctives s'inspirent de [l'échelle d'application du code de conduite de Mozilla](https://github.com/mozilla/diversity).
+This Code of Conduct is adapted from the [Contributor Covenant][homepage], version 2.1, available at [https://www.contributor-covenant.org/version/2/1/code_of_conduct.html][v2.1].
+
+Community Impact Guidelines were inspired by [Mozilla's code of conduct enforcement ladder][Mozilla CoC].
+
+For answers to common questions about this code of conduct, see the FAQ at [https://www.contributor-covenant.org/faq][FAQ]. Translations are available at [https://www.contributor-covenant.org/translations][translations].
+
+[homepage]: https://www.contributor-covenant.org
+[v2.1]: https://www.contributor-covenant.org/version/2/1/code_of_conduct.html
+[Mozilla CoC]: https://github.com/mozilla/diversity
+[FAQ]: https://www.contributor-covenant.org/faq
+[translations]: https://www.contributor-covenant.org/translations
