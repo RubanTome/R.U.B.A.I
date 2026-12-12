@@ -1,0 +1,29 @@
+name: ✨ Proposer une fonctionnalité
+description: Une idée pour améliorer R.U.B.A.I
+title: "[Idée] "
+labels: ["amélioration", "à trier"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Quel problème cela résout-il ?
+      placeholder: "Ce serait pratique de pouvoir... parce que..."
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Solution envisagée
+      description: Comment imagines-tu la fonctionnalité ?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives envisagées
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: Je suis prêt·e à ouvrir une Pull Request pour cette fonctionnalité

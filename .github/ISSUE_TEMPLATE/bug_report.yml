@@ -1,0 +1,54 @@
+name: 🐛 Signaler un bug
+description: Quelque chose ne fonctionne pas comme prévu
+title: "[Bug] "
+labels: ["bug", "à trier"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci de prendre le temps de signaler ce bug ! Vérifie d'abord qu'une [issue similaire](https://github.com/RubanTome/R.U.B.A.I/issues) n'existe pas déjà.
+        ⚠️ Pour une faille de sécurité, n'ouvre pas d'issue : suis plutôt [SECURITY.md](https://github.com/RubanTome/R.U.B.A.I/blob/main/SECURITY.md).
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Décris le problème clairement.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Étapes pour reproduire
+      placeholder: |
+        1. Lancer R.U.B.A.I avec '...'
+        2. Dire '...'
+        3. Voir l'erreur
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Comportement attendu
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version de R.U.B.A.I
+      placeholder: "ex. 0.1.0 ou hash du commit"
+  - type: dropdown
+    id: os
+    attributes:
+      label: Système d'exploitation
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Docker
+        - Autre
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / captures d'écran
+      description: Colle les logs utiles. Retire toute clé d'API ou donnée personnelle avant de publier.
+      render: shell
