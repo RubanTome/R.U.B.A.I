@@ -1,0 +1,12 @@
+# Normalise les fins de ligne (LF dans le repo, quel que soit l'OS)
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.wav binary
+*.mp3 binary
+*.onnx binary
+*.pt binary
