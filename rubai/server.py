@@ -6,7 +6,8 @@
 - POST /api/chat    -> send text to Claude, return its answer
 - POST /api/chat/stream -> same, as server-sent events with live token counts
 - POST /api/speak   -> text -> MP3 spoken by a neural voice
-- POST /api/reset   -> clear the conversation
+- POST /api/reset   -> clear the off-the-record conversation
+- /api/conversations, /api/folders -> saved conversations, in folders
 - POST /api/provider -> switch the brain (claude-code, anthropic, ollama, openai)
 - GET  /api/health  -> app status (provider, ready, models, language, skills)
 """
@@ -18,7 +19,7 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -28,6 +29,13 @@ from pydantic import BaseModel, Field
 from . import __version__, providers, skills
 from .brain import MODEL_CHOICES, BrainError, create_brain, model_list
 from .config import settings
+from .conversations import (
+    EPHEMERAL,
+    BrainContexts,
+    ConversationStore,
+    NotFound,
+    export_state,
+)
 from .stt import Transcriber, TranscriptionError
 from .tts import SpeechError, default_voice, is_known_voice, synthesize, voices_for
 
@@ -40,6 +48,34 @@ class ChatRequest(BaseModel):
     text: str = Field(..., max_length=4000)
     # Optional model for this question: "", "opus", "sonnet" or "haiku".
     model: str | None = None
+    # Saved conversation this question belongs to. None = ephemeral mode:
+    # nothing is saved.
+    conversation_id: int | None = None
+
+
+class Message(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(..., max_length=20000)
+    model: str | None = None
+
+
+class NewConversation(BaseModel):
+    title: str | None = Field(None, max_length=200)
+    folder_id: int | None = None
+    # Messages to start with, e.g. the exchanges of the ephemeral mode.
+    messages: list[Message] = Field(default_factory=list, max_length=500)
+    # True: keep the brain's current (ephemeral) context in this conversation.
+    from_ephemeral: bool = False
+
+
+class ConversationChanges(BaseModel):
+    title: str | None = Field(None, max_length=200)
+    # Send "folder_id": null to take the conversation out of its folder.
+    folder_id: int | None = None
+
+
+class FolderRequest(BaseModel):
+    name: str = Field(..., max_length=200)
 
 
 class ChatResponse(BaseModel):
@@ -68,7 +104,11 @@ class SpeakRequest(BaseModel):
     voice: str | None = None
 
 
-def create_app(brain: Any | None = None, transcriber: Any | None = None) -> FastAPI:
+def create_app(
+    brain: Any | None = None,
+    transcriber: Any | None = None,
+    store: ConversationStore | None = None,
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # Load the Whisper model at startup so the first local transcription
@@ -81,6 +121,8 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
     app.state.brain = brain or create_brain()
     app.state.transcriber = transcriber or Transcriber()
     app.state.synthesize = synthesize
+    app.state.store = store or ConversationStore(settings.home / "rubai.db")
+    app.state.contexts = BrainContexts(app.state.store)
 
     @app.get("/api/health")
     def health() -> dict:
@@ -113,10 +155,31 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
         try:
             if req.model and not model_allowed(app.state.brain, req.model):
                 raise BrainError(f"Unknown model {req.model!r}.")
-            reply = app.state.brain.ask(req.text, model=req.model or None)
+            reply = ask(req)
         except BrainError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         return ChatResponse(reply=reply, **answer_details())
+
+    def ask(req: ChatRequest, on_event: Any = None) -> str:
+        """Ask the brain in the right conversation, and save it if needed."""
+        brain = app.state.brain
+        contexts: BrainContexts = app.state.contexts
+        store: ConversationStore = app.state.store
+        key = req.conversation_id if req.conversation_id is not None else EPHEMERAL
+        with contexts.lock:
+            try:
+                contexts.switch(brain, key)
+            except NotFound as e:
+                raise BrainError(str(e)) from e
+            kwargs = {"on_event": on_event} if on_event else {}
+            reply = brain.ask(req.text, model=req.model or None, **kwargs)
+            if key != EPHEMERAL:
+                store.add_message(key, "user", req.text.strip())
+                store.add_message(
+                    key, "assistant", reply, getattr(brain, "last_model", None)
+                )
+                store.save_brain_state(key, export_state(brain))
+            return reply
 
     def answer_details() -> dict[str, Any]:
         brain = app.state.brain
@@ -145,9 +208,7 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
 
         def work() -> None:
             try:
-                reply = app.state.brain.ask(
-                    req.text, model=req.model or None, on_event=emit
-                )
+                reply = ask(req, on_event=emit)
                 emit({"type": "done", "reply": reply, **answer_details()})
             except BrainError as e:
                 emit({"type": "error", "detail": str(e)})
@@ -198,7 +259,75 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
 
     @app.post("/api/reset")
     def reset() -> dict:
-        app.state.brain.reset()
+        """Forget the off-the-record conversation (saved ones are kept)."""
+        app.state.contexts.clear_ephemeral(app.state.brain)
+        return {"status": "ok"}
+
+    # ------------------------------------------------ saved conversations
+    def not_found(e: NotFound) -> HTTPException:
+        return HTTPException(status_code=404, detail=str(e))
+
+    @app.get("/api/conversations")
+    def list_conversations() -> dict:
+        store: ConversationStore = app.state.store
+        return {"folders": store.folders(), "conversations": store.conversations()}
+
+    @app.post("/api/conversations")
+    def create_conversation(req: NewConversation) -> dict:
+        store: ConversationStore = app.state.store
+        try:
+            conversation = store.create_conversation(
+                req.title, req.folder_id, [m.model_dump() for m in req.messages]
+            )
+        except NotFound as e:
+            raise not_found(e) from e
+        if req.from_ephemeral:
+            app.state.contexts.adopt(app.state.brain, conversation["id"])
+        return conversation
+
+    @app.get("/api/conversations/{conversation_id}")
+    def get_conversation(conversation_id: int) -> dict:
+        try:
+            return app.state.store.conversation(conversation_id)
+        except NotFound as e:
+            raise not_found(e) from e
+
+    @app.patch("/api/conversations/{conversation_id}")
+    def update_conversation(conversation_id: int, req: ConversationChanges) -> dict:
+        changes = req.model_dump(include=req.model_fields_set)
+        if changes.get("title") is None:
+            changes.pop("title", None)
+        try:
+            return app.state.store.update_conversation(conversation_id, changes)
+        except NotFound as e:
+            raise not_found(e) from e
+
+    @app.delete("/api/conversations/{conversation_id}")
+    def delete_conversation(conversation_id: int) -> dict:
+        try:
+            app.state.store.delete_conversation(conversation_id)
+        except NotFound as e:
+            raise not_found(e) from e
+        app.state.contexts.forget(conversation_id)
+        return {"status": "ok"}
+
+    @app.post("/api/folders")
+    def create_folder(req: FolderRequest) -> dict:
+        return app.state.store.create_folder(req.name)
+
+    @app.patch("/api/folders/{folder_id}")
+    def rename_folder(folder_id: int, req: FolderRequest) -> dict:
+        try:
+            return app.state.store.rename_folder(folder_id, req.name)
+        except NotFound as e:
+            raise not_found(e) from e
+
+    @app.delete("/api/folders/{folder_id}")
+    def delete_folder(folder_id: int) -> dict:
+        try:
+            app.state.store.delete_folder(folder_id)
+        except NotFound as e:
+            raise not_found(e) from e
         return {"status": "ok"}
 
     @app.post("/api/provider")
@@ -209,7 +338,9 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
                 status_code=400, detail=f"Unknown provider {req.provider!r}."
             )
         if getattr(app.state.brain, "provider", None) != req.provider:
-            app.state.brain = providers.create_provider(req.provider)
+            with app.state.contexts.lock:
+                app.state.brain = providers.create_provider(req.provider)
+                app.state.contexts.new_brain()
         providers.save_provider(req.provider)
         return health()
 

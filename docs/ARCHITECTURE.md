@@ -50,6 +50,8 @@ rubai/
   tools.py         runs skills for the API brains, with the confirmation rule
   permissions.py   what may run on its own, what waits for "yes"
   server.py        HTTP API + serves the interface
+  conversations.py saved conversations and folders (SQLite), and switching
+                   the brain's context from one conversation to another
   stt.py           local speech-to-text (Whisper)
   tts.py           natural voices (edge-tts)
   skills/          skills Claude can use
@@ -76,6 +78,14 @@ Every brain has the same methods: `ask`, `reset`, `status`, `models`, and
 `export_state` / `import_state` to save a conversation as JSON and continue it
 later. `POST /api/provider {"provider": "ollama"}` switches brains; `GET
 /api/health` lists them (`providers`) with the models of the current one.
+
+Conversations: a question without `conversation_id` is off the record (nothing
+is saved). With one, `server.py` asks `BrainContexts` (`conversations.py`) to
+put the current context aside (`export_state`, kept in memory) and restore the
+conversation's (from memory, else the saved JSON state, else rebuilt from its
+saved messages), then saves both messages and the new state. Endpoints:
+`GET/POST /api/conversations`, `GET/PATCH/DELETE /api/conversations/{id}`,
+`POST /api/folders`, `PATCH/DELETE /api/folders/{id}`.
 4. The final answer goes back to the browser, is displayed and read aloud.
 
 ## Plugging in what comes next
