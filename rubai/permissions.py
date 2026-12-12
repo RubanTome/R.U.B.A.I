@@ -72,7 +72,10 @@ def is_confirmation(text: str) -> bool:
 
 def decide(tool_name: str, tool_input: Any, workdir: Path) -> dict[str, Any]:
     """Answer Claude Code's permission request for one tool call."""
-    if tool_name.startswith("mcp__rubai__") or is_read_only(tool_name):
+    if tool_name.startswith("mcp__rubai__"):
+        if not _rubai_skill_needs_confirmation(tool_name):
+            return {"behavior": "allow"}
+    elif is_read_only(tool_name):
         return {"behavior": "allow"}
     if _approved(workdir):
         return {"behavior": "allow"}
@@ -86,6 +89,14 @@ def decide(tool_name: str, tool_input: Any, workdir: Path) -> dict[str, Any]:
             "do it."
         ),
     }
+
+
+def _rubai_skill_needs_confirmation(tool_name: str) -> bool:
+    """R.U.B.A.I's own skills say themselves if they change something."""
+    from . import skills  # here: skills.mcp_server imports this module
+
+    skill = skills.get_skill(tool_name.removeprefix("mcp__rubai__"))
+    return bool(skill and skill.confirm)
 
 
 def start_turn(user_text: str, workdir: Path) -> None:
