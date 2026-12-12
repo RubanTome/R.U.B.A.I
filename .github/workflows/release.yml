@@ -1,0 +1,28 @@
+name: Release
+
+# À chaque push sur main, release-please ouvre (ou met à jour) une PR
+# « chore: release x.y.z » avec le CHANGELOG et le nouveau numéro de version,
+# calculé à partir des commits Conventional Commits :
+#   fix:  -> correctif (0.1.0 -> 0.1.1)
+#   feat: -> mineure   (0.1.0 -> 0.2.0)
+#   feat!: / BREAKING CHANGE -> majeure (passe à 1.0.0 tant qu'on est en 0.x : mineure)
+# Fusionner cette PR crée le tag vX.Y.Z et la release GitHub.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v5
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
