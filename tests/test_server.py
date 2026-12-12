@@ -48,6 +48,11 @@ def test_home_page(fake_client):
     assert res.status_code == 200
     assert "R.U.B.A.I" in res.text
     assert client.get("/static/app.js").status_code == 200
+    assert "/static/favicon.svg" in res.text
+    for asset in ("logo.svg", "favicon.svg"):
+        logo = client.get(f"/static/{asset}")
+        assert logo.status_code == 200
+        assert logo.headers["content-type"].startswith("image/svg+xml")
 
 
 def test_chat(fake_client):

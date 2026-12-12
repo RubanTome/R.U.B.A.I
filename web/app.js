@@ -1,6 +1,6 @@
 // R.U.B.A.I: user interface logic.
 //
-// The home page is only the voice assistant (the orb). Everything else lives
+// The home page is only the voice assistant (the emblem). Everything else lives
 // in sheets that slide in: the exchanges (right), the saved conversations
 // (left) and the settings (right).
 //
@@ -9,7 +9,7 @@
 //   * saved conversations (turned on in the Conversations sheet): several
 //     conversations, sorted into folders, stored on this computer (SQLite).
 //
-// Loop: hold Space (or press Enter / click the orb)
+// Loop: hold Space (or press Enter / click the emblem)
 //   -> your voice is turned into text, either
 //        * "browser": the browser's own speech recognition (Chrome / Edge,
 //          uses Google's or Microsoft's servers, very accurate), or
@@ -67,6 +67,115 @@
     clearTimeout(showBanner.timer);
     showBanner.timer = setTimeout(() => (banner.hidden = true), 12000);
   }
+
+  // ---------------------------------------------------------- the emblem
+  // The emblem in the middle is R.U.B.A.I. Its moon travels along the orbit
+  // (faster when it listens or thinks), and its light follows the sound:
+  // your voice while you talk, its own voice while it answers.
+  const moonFront = core.querySelector(".e-moon-front");
+  const moonBack = core.querySelector(".e-moon-back");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let audioCtx = null;
+  let micAnalyser = null;
+  let voiceAnalyser = null;
+  let level = 0;
+  let moonAngle = -0.13; // radians, where the moon sits in the logo
+  let lastFrame = performance.now();
+
+  // The audio context can only start after a click or a key press.
+  function ensureAudio() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    return audioCtx;
+  }
+
+  function meterMic(stream) {
+    const ctx = ensureAudio();
+    if (!ctx || !stream || (micAnalyser && micAnalyser.stream === stream)) return;
+    micAnalyser = ctx.createAnalyser();
+    micAnalyser.fftSize = 512;
+    micAnalyser.stream = stream;
+    ctx.createMediaStreamSource(stream).connect(micAnalyser);
+  }
+
+  // Browser speech recognition does not share its microphone: open one only
+  // to light the emblem (same permission, nothing is recorded).
+  function openMeterStream() {
+    if (mediaStream) return meterMic(mediaStream);
+    if (!navigator.mediaDevices) return;
+    navigator.mediaDevices
+      .getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } })
+      .then((stream) => {
+        mediaStream = mediaStream || stream;
+        meterMic(mediaStream);
+      })
+      .catch(() => {});
+  }
+
+  function meterVoice(audio) {
+    // Only when the audio context already runs: a suspended one would mute the voice.
+    if (!audioCtx || audioCtx.state !== "running") return;
+    try {
+      if (!voiceAnalyser) {
+        voiceAnalyser = audioCtx.createAnalyser();
+        voiceAnalyser.fftSize = 512;
+        voiceAnalyser.connect(audioCtx.destination);
+      }
+      audioCtx.createMediaElementSource(audio).connect(voiceAnalyser);
+      audio.metered = true;
+    } catch (_) {
+      /* the voice still plays, the emblem just breathes */
+    }
+  }
+
+  const samples = new Uint8Array(512);
+  function loudness(analyser) {
+    analyser.getByteTimeDomainData(samples);
+    let sum = 0;
+    for (let i = 0; i < analyser.fftSize; i++) {
+      const v = (samples[i] - 128) / 128;
+      sum += v * v;
+    }
+    return Math.min(1, Math.sqrt(sum / analyser.fftSize) * 4.5);
+  }
+
+  const ORBIT_SPEED = { idle: 0.3, listening: 1.1, transcribing: 3, thinking: 3.4, speaking: 0.9 };
+
+  function animateEntity(now) {
+    const dt = Math.min(0.1, (now - lastFrame) / 1000);
+    lastFrame = now;
+    const t = now / 1000;
+    let target = 0;
+    if (state === "listening") {
+      target = micAnalyser ? loudness(micAnalyser) : 0.25 + 0.15 * Math.sin(t * 6);
+    } else if (state === "speaking") {
+      target = currentAudio && currentAudio.metered && voiceAnalyser
+        ? loudness(voiceAnalyser)
+        : 0.35 + 0.25 * Math.sin(t * 9) * Math.sin(t * 2.3);
+    } else if (state === "thinking" || state === "transcribing") {
+      target = 0.15 + 0.1 * Math.sin(t * 4);
+    }
+    level += (target - level) * (target > level ? 0.45 : 0.12);
+    core.style.setProperty("--level", level.toFixed(3));
+
+    if (!reducedMotion) {
+      moonAngle += (ORBIT_SPEED[state] || 0.3) * dt;
+      const x = 92 * Math.cos(moonAngle);
+      const y = 26 * Math.sin(moonAngle);
+      // Lower half of the orbit passes in front of the R, upper half behind.
+      const front = y > -9;
+      for (const moon of [moonFront, moonBack]) {
+        moon.setAttribute("cx", x.toFixed(2));
+        moon.setAttribute("cy", y.toFixed(2));
+      }
+      moonFront.style.opacity = front ? 1 : 0;
+      moonBack.style.opacity = front ? 0 : 0.8;
+    }
+    requestAnimationFrame(animateEntity);
+  }
+  requestAnimationFrame(animateEntity);
 
   // ---------------------------------------------------------- exchanges
   // The messages of what you are talking in now: off the record (kept in
@@ -221,6 +330,7 @@
       if (token !== speakToken) throw Object.assign(new Error("stopped"), { name: "AbortError" });
       await new Promise((resolve, reject) => {
         const audio = new Audio(url);
+        meterVoice(audio);
         currentAudio = audio;
         audio.onplaying = () => setState("speaking");
         audio.onended = resolve;
@@ -873,6 +983,7 @@
       return;
     }
     const mimeType = pickMimeType();
+    meterMic(mediaStream);
     recorder = new MediaRecorder(mediaStream, mimeType ? { mimeType } : undefined);
     chunks = [];
     recorder.ondataavailable = (e) => e.data && e.data.size && chunks.push(e.data);
@@ -1041,6 +1152,8 @@
   function startListening() {
     if (state !== "idle" && state !== "speaking") return;
     stopSpeaking(); // talking to R.U.B.A.I interrupts its voice
+    ensureAudio();
+    if (sttMode === "browser") openMeterStream();
     wantListening = true;
     setState("listening");
     if (sttMode === "browser" && recognition) {

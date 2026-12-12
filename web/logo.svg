@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="512" height="512" role="img" aria-label="R.U.B.A.I">
+  <defs>
+    <linearGradient id="r-fill" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#eefaff"/>
+      <stop offset="0.35" stop-color="#7fd0ff"/>
+      <stop offset="0.75" stop-color="#2fa8ff"/>
+      <stop offset="1" stop-color="#0b5fe0"/>
+    </linearGradient>
+    <linearGradient id="ring-fill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9fe1ff"/>
+      <stop offset="1" stop-color="#1e8cff"/>
+    </linearGradient>
+    <radialGradient id="moon-fill" cx="0.35" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.45" stop-color="#8fdcff"/>
+      <stop offset="1" stop-color="#1773e6"/>
+    </radialGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="2.6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#glow)" fill="none" stroke-linecap="round">
+    <!-- outer ring, broken into segments -->
+    <circle cx="100" cy="100" r="78" stroke="url(#ring-fill)" stroke-width="5"
+            stroke-dasharray="92 9 6 9 120 11 70 9 6 9 120 31" transform="rotate(-62 100 100)"/>
+    <!-- thin inner ring -->
+    <circle cx="100" cy="100" r="69" stroke="#2fa8ff" stroke-width="1.2" opacity="0.75"
+            stroke-dasharray="150 26 120 40 70 28" transform="rotate(-30 100 100)"/>
+    <!-- orbit, back half -->
+    <g transform="translate(100 100) rotate(-22)">
+      <path d="M92 0 A92 26 0 0 0 -92 0" stroke="#3db2ff" stroke-width="1.6" opacity="0.55"/>
+    </g>
+  </g>
+  <!-- the R -->
+  <g filter="url(#glow)" fill="url(#r-fill)">
+    <path fill-rule="evenodd" d="M56 64 L130 64 L148 84 L127 107 L146 136 L124 136 L97 98 L114 98 L127 84 L120 77 L70 77 Z"/>
+    <path d="M77 92 L92 86 L92 136 L77 136 Z"/>
+  </g>
+  <!-- orbit, front half, and its moon -->
+  <g filter="url(#glow)" transform="translate(100 100) rotate(-22)">
+    <path d="M-92 0 A92 26 0 0 0 92 0" fill="none" stroke="#6cc8ff" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="83" cy="-11" r="6.5" fill="url(#moon-fill)"/>
+  </g>
+</svg>

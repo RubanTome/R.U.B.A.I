@@ -1,16 +1,16 @@
-/* R.U.B.A.I: one presence in the middle of the screen, everything else
-   tucked into sheets that slide in when you ask for them. */
+/* R.U.B.A.I: one presence in the middle of the screen (the emblem), everything
+   else tucked into sheets that slide in when you ask for them. The palette
+   comes from the emblem: electric blue light on a deep night blue. */
 
 :root {
-  --night: #10142b;      /* background */
-  --dusk: #181d3a;       /* sheets */
-  --ridge: #262c55;      /* borders, hovers */
-  --mist: #e4e8fb;       /* text */
-  --slate: #8a90b8;      /* secondary text */
-  --glacier: #8fe7ff;    /* idle */
-  --coral: #ff7a66;      /* listening */
-  --lilac: #b49cff;      /* thinking */
-  --honey: #ffc970;      /* speaking */
+  --night: #050b1a;      /* background */
+  --dusk: #0b1630;       /* sheets */
+  --ridge: #182a52;      /* borders, hovers */
+  --mist: #e2efff;       /* text */
+  --slate: #7f93b8;      /* secondary text */
+  --electric: #2fa8ff;   /* the emblem's blue: accents */
+  --ice: #9fe1ff;        /* highlights */
+  --coral: #ff7a66;      /* errors, deleting */
 
   --font: "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", system-ui, sans-serif;
   --font-display: "Segoe UI Variable Display", "Segoe UI", "SF Pro Display", system-ui, sans-serif;
@@ -29,7 +29,7 @@ body {
   overflow: hidden;
   color: var(--mist);
   background:
-    radial-gradient(60vmax 50vmax at 50% 42%, #1d2350 0%, transparent 70%),
+    radial-gradient(60vmax 50vmax at 50% 42%, #0c1d45 0%, transparent 70%),
     var(--night);
   font: 15px/1.5 var(--font);
   -webkit-font-smoothing: antialiased;
@@ -42,7 +42,7 @@ body {
 
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--glacier); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
 
 kbd {
   font: 600 0.78em var(--font);
@@ -65,11 +65,22 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .bar-side { display: flex; align-items: center; gap: 12px; }
 .bar-end { justify-content: flex-end; }
 
+.brand { display: inline-flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
+.brand img { filter: drop-shadow(0 0 6px rgba(47, 168, 255, 0.5)); }
 .wordmark {
   font: 300 0.95rem var(--font-display);
   letter-spacing: 0.42em;
   color: var(--slate);
 }
+
+/* Sections of the app: the voice (home) and the brain (Notion notes). */
+.sections { display: flex; gap: 2px; margin-left: 6px; padding: 3px; border: 1px solid var(--ridge); border-radius: 999px; }
+.sections a {
+  padding: 4px 12px; border-radius: 999px;
+  color: var(--slate); text-decoration: none; font-size: 0.86rem;
+}
+.sections a:hover { color: var(--mist); }
+.sections a[aria-current="page"] { background: var(--ridge); color: var(--mist); }
 
 .icon-btn {
   display: inline-grid; place-items: center;
@@ -85,7 +96,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   max-width: 46vw;
   padding: 6px 14px;
   border: 1px solid var(--ridge); border-radius: 999px;
-  background: rgba(24, 29, 58, 0.6);
+  background: rgba(11, 22, 48, 0.6);
   color: var(--slate); font-size: 0.86rem;
   white-space: nowrap;
 }
@@ -96,7 +107,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   border: 1.5px solid var(--slate);
 }
 .mode-chip[data-mode="saved"] { color: var(--mist); }
-.mode-chip[data-mode="saved"] .mode-dot { background: var(--honey); border-color: var(--honey); }
+.mode-chip[data-mode="saved"] .mode-dot { background: var(--electric); border-color: var(--electric); }
 
 .banner {
   justify-self: center;
@@ -129,60 +140,59 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 
-/* The orb. Its colour says what R.U.B.A.I is doing. */
-.orb {
-  --c: var(--glacier);
+/* The emblem is R.U.B.A.I itself. Its light says what it is doing:
+   idle = calm blue, listening = bright cyan following your voice,
+   thinking = indigo with the rings racing, speaking = pulsing with its voice.
+   --level (0 to 1) is the live sound level, set by app.js. */
+.entity {
+  --main: #2fa8ff; --ice-c: #9fe1ff; --deep: #0b5fe0; --light: #eefaff;
+  --level: 0;
   position: relative;
-  width: min(300px, 62vw); aspect-ratio: 1;
+  width: min(340px, 70vw); aspect-ratio: 1;
   border: 0; border-radius: 50%;
   background: none; padding: 0;
   transition: transform 0.4s var(--ease);
 }
-.orb:active { transform: scale(0.97); }
-.orb > span { position: absolute; border-radius: 50%; inset: 0; margin: auto; transition: background 0.6s, box-shadow 0.6s, opacity 0.6s; }
+.entity:active { transform: scale(0.97); }
+.entity svg { position: relative; width: 100%; height: 100%; overflow: visible; }
+/* Halo behind the emblem: grows with the sound. */
+.entity::before {
+  content: ""; position: absolute; inset: -14%; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--main) 34%, transparent) 0%, transparent 66%);
+  transform: scale(calc(0.85 + var(--level) * 0.35));
+  opacity: calc(0.6 + var(--level) * 0.4);
+  transition: background 0.6s;
+  animation: breathe 6s ease-in-out infinite;
+}
+.entity .stop-light { stop-color: var(--light); transition: stop-color 0.6s; }
+.entity .stop-ice { stop-color: var(--ice-c); transition: stop-color 0.6s; }
+.entity .stop-main { stop-color: var(--main); transition: stop-color 0.6s; }
+.entity .stop-deep { stop-color: var(--deep); transition: stop-color 0.6s; }
 
-.orb-halo {
-  inset: -18%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--c) 32%, transparent) 0%, transparent 62%);
-  animation: breathe 5s ease-in-out infinite;
+.entity .e-outer, .entity .e-inner, .entity .e-r {
+  transform-origin: 100px 100px;
 }
-.orb-arc {
-  width: 92%; height: 92%;
-  background: conic-gradient(from 0deg, transparent 0 62%, color-mix(in srgb, var(--c) 85%, transparent) 88%, transparent 100%);
-  -webkit-mask: radial-gradient(circle, transparent 66%, #000 67.5%, #000 69%, transparent 70.5%);
-          mask: radial-gradient(circle, transparent 66%, #000 67.5%, #000 69%, transparent 70.5%);
-  opacity: 0.5;
-  animation: spin 14s linear infinite;
-}
-.orb-shell {
-  width: 58%; height: 58%;
-  background:
-    radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.55) 0%, transparent 32%),
-    radial-gradient(circle at 50% 55%, color-mix(in srgb, var(--c) 55%, #10142b) 0%, #12173a 78%);
-  box-shadow:
-    0 0 60px color-mix(in srgb, var(--c) 40%, transparent),
-    inset 0 0 30px color-mix(in srgb, var(--c) 45%, transparent);
-}
-.orb-core {
-  width: 16%; height: 16%;
-  background: radial-gradient(circle, #fff 0%, var(--c) 55%, transparent 75%);
-  filter: blur(1px);
-  opacity: 0.85;
+.e-outer { animation: spin 60s linear infinite; }
+.e-inner { stroke: var(--main); opacity: 0.7; animation: spin 90s linear infinite reverse; }
+.e-orbit-back { stroke: var(--main); opacity: 0.5; }
+.e-orbit-front { stroke: var(--ice-c); opacity: 0.9; }
+.e-r {
+  transform: scale(calc(1 + var(--level) * 0.06));
+  transition: transform 0.08s linear;
 }
 
-.orb[data-state="listening"] { --c: var(--coral); }
-.orb[data-state="listening"] .orb-shell { animation: listen 1.1s ease-in-out infinite; }
-.orb[data-state="listening"] .orb-halo { animation-duration: 1.1s; }
-.orb[data-state="thinking"], .orb[data-state="transcribing"] { --c: var(--lilac); }
-.orb[data-state="thinking"] .orb-arc, .orb[data-state="transcribing"] .orb-arc { animation-duration: 1.4s; opacity: 1; }
-.orb[data-state="speaking"] { --c: var(--honey); }
-.orb[data-state="speaking"] .orb-core { animation: speak 0.5s ease-in-out infinite alternate; }
-.orb[data-state="speaking"] .orb-shell { animation: listen 0.9s ease-in-out infinite; }
+.entity[data-state="listening"] { --main: #36e0ff; --ice-c: #c8f7ff; --deep: #0a8fd6; }
+.entity[data-state="listening"] .e-outer { animation-duration: 14s; }
+.entity[data-state="thinking"], .entity[data-state="transcribing"] { --main: #7b7dff; --ice-c: #c9c4ff; --deep: #3b2fd6; }
+.entity[data-state="thinking"] .e-outer, .entity[data-state="transcribing"] .e-outer { animation-duration: 2.2s; }
+.entity[data-state="thinking"] .e-inner, .entity[data-state="transcribing"] .e-inner { animation-duration: 3s; }
+.entity[data-state="thinking"] .e-r, .entity[data-state="transcribing"] .e-r { animation: shimmer 1.6s ease-in-out infinite; }
+.entity[data-state="speaking"] { --main: #4fc2ff; --ice-c: #e0f6ff; }
+.entity[data-state="speaking"] .e-outer { animation-duration: 24s; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes breathe { 50% { transform: scale(1.06); opacity: 0.8; } }
-@keyframes listen { 50% { transform: scale(1.05); } }
-@keyframes speak { to { transform: scale(1.8); opacity: 1; } }
+@keyframes breathe { 50% { filter: brightness(0.7); } }
+@keyframes shimmer { 50% { opacity: 0.65; } }
 
 /* --------------------------------------------------------------- dock */
 .dock {
@@ -196,7 +206,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   border: 1px solid transparent; border-radius: 999px;
   transition: border-color 0.2s, background 0.2s;
 }
-.ask:focus-within, .ask:hover { border-color: var(--ridge); background: rgba(24, 29, 58, 0.7); }
+.ask:focus-within, .ask:hover { border-color: var(--ridge); background: rgba(11, 22, 48, 0.7); }
 .ask input {
   flex: 1; min-width: 0;
   padding: 9px 4px 9px 16px;
@@ -208,7 +218,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   display: inline-flex; align-items: center; gap: 8px;
   padding: 8px 14px;
   border: 1px solid var(--ridge); border-radius: 999px;
-  background: rgba(24, 29, 58, 0.6); color: var(--slate);
+  background: rgba(11, 22, 48, 0.6); color: var(--slate);
 }
 .transcript-btn:hover { color: var(--mist); border-color: var(--slate); }
 .transcript-btn b { font-weight: 600; color: var(--mist); font-variant-numeric: tabular-nums; }
@@ -256,9 +266,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
   border-radius: 50%; background: var(--slate); transition: transform 0.2s var(--ease), background 0.2s;
 }
-.switch input:checked + .switch-track { background: color-mix(in srgb, var(--honey) 35%, var(--ridge)); }
-.switch input:checked + .switch-track::after { transform: translateX(16px); background: var(--honey); }
-.switch input:focus-visible + .switch-track { outline: 2px solid var(--glacier); outline-offset: 2px; }
+.switch input:checked + .switch-track { background: color-mix(in srgb, var(--electric) 35%, var(--ridge)); }
+.switch input:checked + .switch-track::after { transform: translateX(16px); background: var(--electric); }
+.switch input:focus-visible + .switch-track { outline: 2px solid var(--ice); outline-offset: 2px; }
 .switch-text { display: grid; gap: 2px; }
 .switch-text b { font-weight: 500; }
 .switch-text small { color: var(--slate); font-size: 0.82rem; line-height: 1.4; }
@@ -270,7 +280,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .msg .who { display: block; font-size: 0.75rem; color: var(--slate); margin-bottom: 2px; }
 .msg.user { align-self: flex-end; max-width: 88%; padding: 8px 12px; border-radius: 14px 14px 4px 14px; background: var(--ridge); }
 .msg.user .who { display: none; }
-.msg.assistant { padding-left: 12px; border-left: 2px solid var(--honey); }
+.msg.assistant { padding-left: 12px; border-left: 2px solid var(--electric); }
 .msg.error { padding: 8px 12px; border-radius: 10px; background: rgba(255, 122, 102, 0.12); color: #ffd9d2; }
 
 /* Library */
@@ -291,7 +301,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   background: none; color: var(--mist); text-align: left;
 }
 .row:hover { background: var(--ridge); }
-.row[aria-current="true"] { background: var(--ridge); box-shadow: inset 2px 0 0 var(--honey); }
+.row[aria-current="true"] { background: var(--ridge); box-shadow: inset 2px 0 0 var(--electric); }
 .row-main {
   display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
   padding: 0; border: 0; background: none; color: inherit; text-align: left;
@@ -310,7 +320,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .folder.open > .row svg.chevron { transform: rotate(90deg); }
 .folder-items { display: none; padding-left: 14px; }
 .folder.open .folder-items { display: block; }
-.folder.drop-target > .row, .tree.drop-target { background: color-mix(in srgb, var(--honey) 14%, transparent); }
+.folder.drop-target > .row, .tree.drop-target { background: color-mix(in srgb, var(--electric) 14%, transparent); }
 
 .rename {
   flex: 1; min-width: 0; padding: 2px 6px;
@@ -321,7 +331,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .menu {
   position: fixed; z-index: 20; min-width: 180px;
   padding: 6px; border-radius: 10px;
-  background: #20264a; border: 1px solid var(--ridge);
+  background: #0f1d3d; border: 1px solid var(--ridge);
   box-shadow: 0 10px 30px rgba(4, 6, 20, 0.5);
 }
 .menu button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: none; text-align: left; }
@@ -349,16 +359,28 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .tokens dt { color: var(--slate); font-size: 0.84rem; }
 .tokens dd { margin: 0; font-variant-numeric: tabular-nums; }
 .tokens div:last-child { grid-column: 1 / -1; }
-.tokens.live-count dd { color: var(--honey); }
+.tokens.live-count dd { color: var(--electric); }
 .keys { margin: 0; color: var(--slate); font-size: 0.82rem; line-height: 2; }
 
 /* ------------------------------------------------------------- small */
+@media (max-width: 900px) { .wordmark { display: none; } }
 @media (max-width: 600px) {
-  .wordmark { display: none; }
+  .brand { display: none; }
   .transcript-btn span { display: none; }
   .ask { width: auto; flex: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+}
+
+/* Fixed rows: the banner may be hidden without moving the dock up. */
+.bar { grid-row: 1; }
+.banner { grid-row: 2; }
+.stage { grid-row: 3; }
+.dock { grid-row: 4; }
+@media (max-width: 420px) {
+  .mode-chip { padding: 6px 10px; }
+  .mode-chip #mode-label { display: none; }
+  .sections a { padding: 4px 10px; }
 }
