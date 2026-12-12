@@ -1,11 +1,12 @@
 import json
 import subprocess
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from rubai.brain import BrainError
-from rubai.claude_code import LOGIN_HINT, ClaudeCodeBrain
+from rubai.claude_code import LOGIN_HINT, ClaudeCodeBrain, with_current_time
 
 
 class FakeRunner:
@@ -52,7 +53,9 @@ def test_answer_and_command_line(tmp_path, monkeypatch):
     assert brain.ask("Hi") == "Hello Ruben"
     call = runner.calls[0]
     assert call.args[:2] == ["claude", "-p"]
-    assert call.input == "Hi"
+    # The question comes with the local date and time.
+    assert call.input.startswith("[Now: ")
+    assert call.input.endswith("]\nHi")
     # Only ToolSearch: connector tools are loaded on demand, not all upfront.
     assert call.args[call.args.index("--tools") + 1] == "ToolSearch"
     assert "--disable-slash-commands" in call.args
@@ -280,3 +283,10 @@ def test_a_long_pause_starts_a_new_conversation(tmp_path, monkeypatch):
     brain._last_answer_at -= 120  # two minutes later
     brain.ask("third")
     assert "--resume" not in runner.calls[2].args
+
+
+def test_the_current_time_is_given_with_the_question():
+    now = datetime(2026, 12, 12, 12, 51, tzinfo=timezone(timedelta(hours=1)))
+    assert with_current_time("Qu'ai-je lundi ?", now) == (
+        "[Now: Saturday 12 December 2026, 12:51 (UTC+01:00)]\nQu'ai-je lundi ?"
+    )

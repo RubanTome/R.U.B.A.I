@@ -148,6 +148,8 @@ To keep answers light, R.U.B.A.I:
   search) instead of sending all their definitions with every step;
 - leaves out your CLAUDE.md files, memory, skills and slash commands, which are
   meant for coding sessions;
+- gives Claude the local date and time with each question, so "what do I
+  have on Monday?" needs no extra step to look up today's date;
 - allows at most 8 steps per answer;
 - starts a new conversation after 30 minutes without a question
   (`RUBAI_SESSION_IDLE_MINUTES`, 0 = never), so an old history is not re-read.

@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -181,7 +182,9 @@ class ClaudeCodeBrain:
             self._prepare_workdir()
             permissions.start_turn(text, self.workdir)
             try:
-                data = self._call(text, model or self.model, on_event)
+                data = self._call(
+                    with_current_time(text), model or self.model, on_event
+                )
             finally:
                 permissions.end_turn(self.workdir)
             self._last_answer_at = time.monotonic()
@@ -333,6 +336,21 @@ class ClaudeCodeBrain:
         (self.workdir / "mcp.json").write_text(
             json.dumps(mcp_config, indent=2), encoding="utf-8"
         )
+
+
+def with_current_time(text: str, now: datetime | None = None) -> str:
+    """Put the local date and time in front of the question.
+
+    Claude doesn't know the time, nor reliably the day of the week. Without it,
+    a question like "what do I have on Monday?" costs extra tool rounds (load
+    the clock tool, call it), and each round re-reads the whole context. The
+    line goes in the message, not the system prompt, so the cached prompt
+    stays the same from one question to the next.
+    """
+    now = now or datetime.now().astimezone()
+    offset = now.strftime("%z")
+    stamp = f"{now:%A %d %B %Y, %H:%M} (UTC{offset[:3]}:{offset[3:]})"
+    return f"[Now: {stamp}]\n{text}"
 
 
 def _main_model(data: dict[str, Any]) -> str | None:
