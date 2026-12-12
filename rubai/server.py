@@ -102,6 +102,7 @@ class ChatResponse(BaseModel):
 class CommandRequest(BaseModel):
     action: str = Field(..., max_length=40)
     argument: str = Field("", max_length=500)
+    conversation_id: int | None = None
 
 
 class ProviderRequest(BaseModel):
@@ -159,7 +160,7 @@ def create_app(
         models=lambda: brain_models(app.state.brain),
         providers=lambda: providers.provider_infos(app.state.brain),
         switch_provider=switch_provider,
-        conversations=lambda: app.state.store.conversations(),
+        store=app.state.store,
     )
 
     @app.get("/api/health")
@@ -204,16 +205,38 @@ def create_app(
         Returns the reply with its details (tokens, model, UI commands).
         """
         control: app_control.AppControl = app.state.control
-        command = app_control.route(req.text)
+        # The answer to "which one?" / "are you sure?", else a new command.
+        command = control.follow_up(req.text) or app_control.route(req.text)
         if command:
-            outcome = control.run(*command)
+            outcome = control.run(*command, conversation_id=req.conversation_id)
             if outcome is not None:
+                if outcome.ask_ai:
+                    # Several notes could match: the AI picks one from a
+                    # short list. Without an AI, R.U.B.A.I asks aloud.
+                    picked = ask_ai_to_pick(req, on_event, outcome.ask_ai)
+                    if picked is not None:
+                        return picked
                 return local_answer(outcome)
-        reply, ui = ask_brain(req, on_event, app_control.hint(req.text))
+        reply, ui, _ = ask_brain(req, on_event, app_control.hint(req.text))
+        return {**answer_details(), "reply": reply, "ui": ui}
+
+    def ask_ai_to_pick(
+        req: ChatRequest, on_event: Any, note: str
+    ) -> dict[str, Any] | None:
+        if not app.state.brain.status()[0]:
+            return None
+        try:
+            reply, ui, acted = ask_brain(req, on_event, note)
+        except BrainError:
+            log.info("No AI to pick a note, asking the user instead")
+            return None
+        if not acted:
+            return None
         return {**answer_details(), "reply": reply, "ui": ui}
 
     def local_answer(outcome: app_control.Outcome) -> dict[str, Any]:
         """An answer given by the app itself: no model call, no token."""
+        forget_deleted(outcome.ui)
         session = getattr(app.state.brain, "session_usage", None)
         return {
             "reply": outcome.reply,
@@ -225,9 +248,14 @@ def create_app(
             "steps": 0,
         }
 
+    def forget_deleted(ui: list[dict[str, Any]]) -> None:
+        for cmd in ui:
+            if cmd.get("do") == "deleted_chat":
+                app.state.contexts.forget(cmd["id"])
+
     def ask_brain(
         req: ChatRequest, on_event: Any = None, extra: str | None = None
-    ) -> tuple[str, list[dict[str, Any]]]:
+    ) -> tuple[str, list[dict[str, Any]], bool]:
         """Ask the brain in the right conversation, and save it if needed.
 
         extra: text added to the question for the brain only (the app
@@ -249,7 +277,11 @@ def create_app(
             )
             ui: list[dict[str, Any]] = []
             act = app_control.parse_act(reply) if extra else None
-            outcome = app.state.control.run(*act) if act else None
+            outcome = (
+                app.state.control.run(*act, conversation_id=req.conversation_id)
+                if act
+                else None
+            )
             if outcome is not None:
                 reply, ui = outcome.reply, outcome.ui
             if key != EPHEMERAL:
@@ -258,7 +290,7 @@ def create_app(
                     key, "assistant", reply, getattr(brain, "last_model", None)
                 )
                 store.save_brain_state(key, export_state(brain))
-            return reply, ui
+            return reply, ui, outcome is not None
 
     def answer_details() -> dict[str, Any]:
         brain = app.state.brain
@@ -421,7 +453,9 @@ def create_app(
     @app.post("/api/command", response_model=ChatResponse)
     def command(req: CommandRequest) -> ChatResponse:
         """Run one app action directly (same actions as the voice commands)."""
-        outcome = app.state.control.run(req.action, req.argument)
+        outcome = app.state.control.run(
+            req.action, req.argument, conversation_id=req.conversation_id
+        )
         if outcome is None:
             raise HTTPException(400, f"Unknown action {req.action!r}.")
         return ChatResponse(**local_answer(outcome))
