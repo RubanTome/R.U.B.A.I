@@ -152,6 +152,8 @@ To keep answers light, R.U.B.A.I:
   meant for coding sessions;
 - gives Claude the local date and time with each question, so "what do I
   have on Monday?" needs no extra step to look up today's date;
+- turns off Claude's extended thinking, which short spoken answers rarely need
+  (`RUBAI_THINKING=true` turns it back on);
 - allows at most 8 steps per answer;
 - starts a new conversation after 30 minutes without a question
   (`RUBAI_SESSION_IDLE_MINUTES`, 0 = never), so an old history is not re-read.

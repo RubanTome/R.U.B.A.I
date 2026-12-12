@@ -292,3 +292,12 @@ def test_the_current_time_is_given_with_the_question():
     assert with_current_time("Qu'ai-je lundi ?", now) == (
         "[Now: Saturday 12 December 2026, 12:51 (UTC+01:00)]\nQu'ai-je lundi ?"
     )
+
+
+def test_thinking_is_off_unless_asked(tmp_path):
+    brain, runner = make(tmp_path, ok("One"), ok("Two"))
+    brain.ask("Hi")
+    assert runner.calls[0].env["CLAUDE_CODE_DISABLE_THINKING"] == "1"
+    brain.thinking = True
+    brain.ask("Hi")
+    assert "CLAUDE_CODE_DISABLE_THINKING" not in runner.calls[1].env

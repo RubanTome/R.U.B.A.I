@@ -141,6 +141,7 @@ class ClaudeCodeBrain:
         self.last_steps = 0
         self._last_answer_at = 0.0
         self._idle_seconds = settings.session_idle_minutes * 60
+        self.thinking = settings.thinking
         self._runner = runner
         self._timeout = timeout
         self._lock = threading.Lock()
@@ -244,6 +245,9 @@ class ClaudeCodeBrain:
 
         env = {k: v for k, v in os.environ.items() if k not in API_BILLING_VARS}
         env.update(LEAN_ENV)
+        if not self.thinking:
+            # No extended thinking: fewer output tokens, faster answers.
+            env["CLAUDE_CODE_DISABLE_THINKING"] = "1"
         meter = UsageMeter()
         result: dict[str, Any] = {}
         other_output: list[str] = []
