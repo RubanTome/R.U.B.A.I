@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from rubai.brain import Brain
+from rubai.brain import ApiBrain as Brain
 from rubai.server import create_app
 from tests.conftest import response, text_block
 
@@ -16,6 +16,8 @@ def test_health(fake_client):
     assert data["status"] == "ok"
     assert "current_datetime" in data["skills"]
     assert data["language"]
+    assert data["backend"] == "api"
+    assert data["ready"] is True
 
 
 def test_home_page(fake_client):
@@ -44,3 +46,11 @@ def test_reset(fake_client):
     client.post("/api/chat", json={"text": "Hi"})
     assert client.post("/api/reset").status_code == 200
     assert brain.history == []
+
+
+def test_default_backend_is_subscription(monkeypatch):
+    from rubai import brain as brain_module
+    from rubai.claude_code import ClaudeCodeBrain
+
+    assert brain_module.settings.backend == "subscription"
+    assert isinstance(brain_module.create_brain(), ClaudeCodeBrain)

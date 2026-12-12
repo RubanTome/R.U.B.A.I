@@ -2,7 +2,8 @@ import anthropic
 import httpx
 import pytest
 
-from rubai.brain import Brain, BrainError
+from rubai.brain import ApiBrain as Brain
+from rubai.brain import BrainError
 from tests.conftest import response, text_block, tool_use_block
 
 
