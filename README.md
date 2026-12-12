@@ -155,6 +155,10 @@ To keep answers light, R.U.B.A.I:
 - hides the connector tools a voice assistant never needs (Notion admin,
   skills, files and views, Gmail labels and spam...), whose names would
   otherwise be re-read at every step (`RUBAI_HIDDEN_TOOLS` to change the list);
+- only loads the connectors your question talks about, found with simple
+  keywords (agenda, Monday, Notion... for Notion; mail, message... for Gmail;
+  OneNote...). "Who are you?" loads none; a follow-up question keeps the ones
+  already used in the conversation (`RUBAI_ROUTING=false` loads them all);
 - turns off the Claude Docs connector, whose instructions and tools would cost
   about 1,500 tokens at every step (`RUBAI_DISABLED_CONNECTORS` to choose
   which connectors to turn off);

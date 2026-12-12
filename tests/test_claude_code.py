@@ -387,3 +387,44 @@ def test_disabled_connectors_setting():
         e["serverName"] for e in connector_settings(["onenote"])["deniedMcpServers"]
     ]
     assert names == ["onenote", "claude.ai onenote", "claude_ai_onenote"]
+
+
+def denied_servers(call):
+    args = call.args
+    settings = json.loads(args[args.index("--settings") + 1])
+    return {entry["serverName"] for entry in settings["deniedMcpServers"]}
+
+
+def test_only_the_connectors_a_question_needs_are_loaded(tmp_path):
+    brain, runner = make(
+        tmp_path, ok("1", "abc"), ok("2", "abc"), ok("3", "abc"), ok("4", "def")
+    )
+    brain.ask("Bonjour, qui es-tu ?")
+    denied = denied_servers(runner.calls[0])
+    assert {"Notion", "Gmail", "onenote", "Claude Docs"} <= denied
+    assert "--resume" not in runner.calls[0].args
+
+    brain.ask("Qu'ai-je lundi dans mon agenda ?")
+    denied = denied_servers(runner.calls[1])
+    assert "Notion" not in denied and "claude.ai Notion" not in denied
+    assert "Gmail" in denied
+    hidden = runner.calls[1].args[runner.calls[1].args.index("--disallowedTools") + 1]
+    assert "mcp__claude_ai_Notion__*" not in hidden.split(",")
+
+    # A follow-up without keywords keeps the calendar.
+    brain.ask("Et à 10h ?")
+    assert "Notion" not in denied_servers(runner.calls[2])
+
+    # A new conversation starts with no connector.
+    brain.reset()
+    brain.ask("Raconte une blague")
+    assert "Notion" in denied_servers(runner.calls[3])
+
+
+def test_routing_can_be_turned_off(tmp_path):
+    brain, runner = make(tmp_path, ok("Hi"))
+    brain.routing = False
+    brain.ask("Bonjour")
+    denied = denied_servers(runner.calls[0])
+    assert "Notion" not in denied
+    assert "Claude Docs" in denied
