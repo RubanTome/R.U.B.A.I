@@ -49,6 +49,7 @@ def test_transcribe_joins_segments_and_uses_the_language():
     assert created[0].calls[0]["vad_filter"] is True
     assert created[0].calls[0]["beam_size"] == 5
     assert created[0].calls[0]["condition_on_previous_text"] is False
+    assert "R.U.B.A.I" in created[0].calls[0]["initial_prompt"]
 
 
 def test_model_is_loaded_once():
@@ -113,3 +114,32 @@ def test_default_model_depends_on_the_gpu(monkeypatch):
     assert stt.default_model_size() == "turbo"
     monkeypatch.setattr(ctranslate2, "get_cuda_device_count", lambda: 0)
     assert stt.default_model_size() == "small"
+
+
+def test_segments_that_are_not_speech_are_dropped():
+    class NoisyModel(FakeModel):
+        def transcribe(self, audio, **kwargs):
+            segments = [
+                SimpleNamespace(text=" Bonjour", no_speech_prob=0.1),
+                SimpleNamespace(
+                    text=" Sous-titres par la communauté", no_speech_prob=0.9
+                ),
+            ]
+            return iter(segments), None
+
+    t = Transcriber(
+        model_size="tiny",
+        model_factory=NoisyModel,
+        decoder=lambda f, sampling_rate: [0.0],
+    )
+    assert t.transcribe(b"audio") == "Bonjour"
+
+
+def test_cpu_options(monkeypatch):
+    from rubai import stt
+
+    monkeypatch.setattr(stt, "has_cuda_gpu", lambda: False)
+    t, created = make()
+    t.transcribe(b"a")
+    assert created[0].kwargs["device"] == "cpu"
+    assert created[0].kwargs["compute_type"] == "int8"

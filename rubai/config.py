@@ -25,6 +25,8 @@ class Settings:
     # Whisper model: tiny, base, small, medium, large-v3, turbo...
     # Empty = "turbo" with an NVIDIA GPU, "small" on a CPU.
     whisper_model: str = os.getenv("RUBAI_WHISPER_MODEL", "").strip()
+    # Optional hint sentence for Whisper (names and words you use often).
+    whisper_prompt: str = os.getenv("RUBAI_WHISPER_PROMPT", "").strip()
     # Language used for speech recognition and the spoken voice (BCP 47 tag).
     language: str = os.getenv("RUBAI_LANGUAGE", "fr-FR")
     host: str = os.getenv("RUBAI_HOST", "127.0.0.1")
