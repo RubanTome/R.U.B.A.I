@@ -1,54 +1,54 @@
-name: 🐛 Signaler un bug
-description: Quelque chose ne fonctionne pas comme prévu
+name: 🐛 Bug report
+description: Something isn't working as expected
 title: "[Bug] "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Merci de prendre le temps de signaler ce bug ! Vérifie d'abord qu'une [issue similaire](https://github.com/RubanTome/R.U.B.A.I/issues) n'existe pas déjà.
-        ⚠️ Pour une faille de sécurité, n'ouvre pas d'issue : suis plutôt [SECURITY.md](https://github.com/RubanTome/R.U.B.A.I/blob/main/SECURITY.md).
+        Thanks for taking the time to report a bug! Please check that a [similar issue](https://github.com/RubanTome/R.U.B.A.I/issues) doesn't already exist.
+        ⚠️ For a security vulnerability, do not open an issue: follow [SECURITY.md](https://github.com/RubanTome/R.U.B.A.I/blob/main/SECURITY.md) instead.
   - type: textarea
     id: description
     attributes:
       label: Description
-      description: Décris le problème clairement.
+      description: A clear description of the problem.
     validations:
       required: true
   - type: textarea
     id: reproduce
     attributes:
-      label: Étapes pour reproduire
+      label: Steps to reproduce
       placeholder: |
-        1. Lancer R.U.B.A.I avec '...'
-        2. Dire '...'
-        3. Voir l'erreur
+        1. Start R.U.B.A.I with '...'
+        2. Say '...'
+        3. See the error
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Comportement attendu
+      label: Expected behavior
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: Version de R.U.B.A.I
-      placeholder: "ex. 0.1.0 ou hash du commit"
+      label: R.U.B.A.I version
+      placeholder: "e.g. 0.1.0 or commit hash"
   - type: dropdown
     id: os
     attributes:
-      label: Système d'exploitation
+      label: Operating system
       options:
         - Windows
         - macOS
         - Linux
         - Docker
-        - Autre
+        - Other
   - type: textarea
     id: logs
     attributes:
-      label: Logs / captures d'écran
-      description: Colle les logs utiles. Retire toute clé d'API ou donnée personnelle avant de publier.
+      label: Logs / screenshots
+      description: Paste relevant logs. Remove any API key or personal data before posting.
       render: shell

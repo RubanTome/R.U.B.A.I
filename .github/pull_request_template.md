@@ -1,34 +1,34 @@
 <!--
-Le titre de la PR doit suivre Conventional Commits, ex. :
-  feat(voix): ajoute le mot d'activation
-  fix(webcam): corrige le crash sans caméra
-Voir CONTRIBUTING.md
+The PR title must follow Conventional Commits, e.g.:
+  feat(voice): add wake word detection
+  fix(webcam): fix crash when no camera is plugged in
+See CONTRIBUTING.md
 -->
 
 ## Description
 
-<!-- Qu'est-ce que cette PR change, et pourquoi ? -->
+<!-- What does this PR change, and why? -->
 
 Closes #
 
-## Type de changement
+## Type of change
 
-- [ ] 🐛 Correction de bug (`fix`)
-- [ ] ✨ Nouvelle fonctionnalité (`feat`)
-- [ ] 💥 Changement incompatible (`feat!` / `fix!`)
+- [ ] 🐛 Bug fix (`fix`)
+- [ ] ✨ New feature (`feat`)
+- [ ] 💥 Breaking change (`feat!` / `fix!`)
 - [ ] 📝 Documentation (`docs`)
-- [ ] 🔧 Outillage, CI, refactor (`chore` / `ci` / `refactor`)
+- [ ] 🔧 Tooling, CI, refactor (`chore` / `ci` / `refactor`)
 
-## Comment tester
+## How to test
 
-<!-- Étapes pour vérifier le changement -->
+<!-- Steps to verify the change -->
 
 1.
 
 ## Checklist
 
-- [ ] Le titre de la PR suit Conventional Commits
-- [ ] Mon code passe le lint (`ruff check .`) et les tests (`pytest`)
-- [ ] J'ai ajouté ou mis à jour les tests si nécessaire
-- [ ] J'ai mis à jour la documentation si nécessaire
-- [ ] Aucun secret (clé d'API, `.env`, token) n'est inclus
+- [ ] The PR title follows Conventional Commits
+- [ ] My code passes lint (`ruff check .`) and tests (`pytest`)
+- [ ] I added or updated tests where needed
+- [ ] I updated the documentation where needed
+- [ ] No secrets (API keys, `.env`, tokens) are included

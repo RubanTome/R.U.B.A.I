@@ -1,29 +1,29 @@
-name: ✨ Proposer une fonctionnalité
-description: Une idée pour améliorer R.U.B.A.I
-title: "[Idée] "
+name: ✨ Feature request
+description: An idea to improve R.U.B.A.I
+title: "[Feature] "
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Quel problème cela résout-il ?
-      placeholder: "Ce serait pratique de pouvoir... parce que..."
+      label: What problem does it solve?
+      placeholder: "It would be useful to be able to... because..."
     validations:
       required: true
   - type: textarea
     id: solution
     attributes:
-      label: Solution envisagée
-      description: Comment imagines-tu la fonctionnalité ?
+      label: Proposed solution
+      description: How do you picture the feature?
     validations:
       required: true
   - type: textarea
     id: alternatives
     attributes:
-      label: Alternatives envisagées
+      label: Alternatives considered
   - type: checkboxes
     id: contribute
     attributes:
       label: Contribution
       options:
-        - label: Je suis prêt·e à ouvrir une Pull Request pour cette fonctionnalité
+        - label: I'm willing to open a pull request for this feature
