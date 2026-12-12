@@ -59,6 +59,14 @@ class Settings:
     # Empty = "Claude Docs" (its instructions and tools cost ~1,500 tokens at
     # every step); "none" = keep them all.
     disabled_connectors: str = os.getenv("RUBAI_DISABLED_CONNECTORS", "").strip()
+    # Only load the connectors a question talks about (simple keywords, see
+    # rubai/routing.py). false = load every connector for every question.
+    routing: bool = os.getenv("RUBAI_ROUTING", "true").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
     # When the conversation reaches this many tokens of context, the next
     # question starts a new conversation: every step re-reads the whole
     # history. 0 = never.

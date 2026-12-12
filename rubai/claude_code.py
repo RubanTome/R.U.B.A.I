@@ -29,7 +29,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from . import permissions
+from . import permissions, routing
 from .brain import SYSTEM_PROMPT, BrainError
 from .config import settings
 from .usage import Usage, UsageMeter
@@ -184,6 +184,9 @@ class ClaudeCodeBrain:
         self._last_answer_at = 0.0
         self._idle_seconds = settings.session_idle_minutes * 60
         self.thinking = settings.thinking
+        # Connectors loaded in this conversation (see routing.py).
+        self.routing = settings.routing
+        self.connectors: set[str] = set()
         # Context size (tokens) of the last step of the last answer.
         self.last_context = 0
         self._max_context = settings.session_max_tokens
@@ -234,6 +237,11 @@ class ClaudeCodeBrain:
             # (but keep it for a "yes" that confirms an action Claude proposed).
             if self.session_id and too_long and not permissions.is_confirmation(text):
                 self.session_id = None
+            if not self.session_id:
+                self.connectors = set()
+            # Keep the connectors already used: a follow-up question ("and on
+            # Tuesday?") may have no keyword, and the cache stays valid.
+            self.connectors |= routing.needed_connectors(text)
             self._prepare_workdir()
             permissions.start_turn(text, self.workdir)
             try:
@@ -291,6 +299,11 @@ class ClaudeCodeBrain:
             "low",
         ]
         off = disabled_connectors()
+        if self.routing:
+            # Connectors this conversation doesn't talk about stay off.
+            off += [
+                n for n in routing.ROUTES if n not in self.connectors and n not in off
+            ]
         # Unused connectors are not loaded (no instructions, no tools), and
         # thinking stays off even if "always think" is on in your settings.
         extra_settings = {

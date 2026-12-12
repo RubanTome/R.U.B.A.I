@@ -1,0 +1,57 @@
+"""Pick the connectors a question needs, before asking Claude.
+
+Every connector Claude Code loads adds its instructions and the names of its
+tools to the context, re-read at every step. Most questions only need one
+connector, or none ("who are you?", "tell me a joke"). R.U.B.A.I looks for
+simple keywords in the question (no extra AI call) and only loads the
+connectors it talks about; the others are turned off for that answer.
+
+Within a conversation, a connector stays loaded once it was needed, so a
+follow-up like "and on Tuesday?" still reaches the calendar.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+# Connector name (as `claude mcp list` shows it, without "claude.ai ") ->
+# words that mean the question needs it. Words are matched at the start of a
+# word, without accents and case: "agenda" also matches "agendas".
+ROUTES: dict[str, tuple[str, ...]] = {
+    "Notion": (
+        "notion", "agenda", "calendar", "calendrier", "planning", "horaire",
+        "emploi du temps", "rendez", "rdv", "reunion", "meeting", "evenement",
+        "event", "cours", "examen", "lundi", "mardi", "mercredi", "jeudi",
+        "vendredi", "samedi", "dimanche", "demain", "hier", "aujourd",
+        "ce soir", "cette semaine", "semaine prochaine", "weekend", "week-end",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+        "sunday", "tomorrow", "today", "yesterday", "schedule", "note", "page",
+        "tache", "task", "todo", "projet", "project", "base de donnees",
+        "database", "wiki",
+    ),
+    "Gmail": (
+        "gmail", "mail", "e-mail", "courriel", "message", "inbox",
+        "boite de reception", "boite mail", "expediteur", "destinataire",
+        "brouillon", "draft", "spam", "piece jointe", "attachment", "newsletter",
+    ),
+    "onenote": ("onenote", "one note", "carnet", "bloc-notes", "bloc notes"),
+}  # fmt: skip
+
+
+def normalize(text: str) -> str:
+    """Lowercase, without accents, with single spaces."""
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = text.replace("’", "'")
+    return " ".join(text.lower().split())
+
+
+def needed_connectors(text: str) -> set[str]:
+    """Names of the connectors the question talks about."""
+    clean = normalize(text)
+    return {
+        name
+        for name, words in ROUTES.items()
+        if any(re.search(r"(?<![a-z])" + re.escape(w), clean) for w in words)
+    }
