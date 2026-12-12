@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__, skills
-from .brain import BrainError, create_brain
+from .brain import MODEL_CHOICES, BrainError, create_brain
 from .config import settings
 from .stt import Transcriber, TranscriptionError
 
@@ -28,6 +28,8 @@ WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 class ChatRequest(BaseModel):
     text: str = Field(..., max_length=4000)
+    # Optional model for this question: "", "opus", "sonnet" or "haiku".
+    model: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -60,6 +62,7 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
             "version": __version__,
             "backend": app.state.brain.backend,
             "model": app.state.brain.model_label,
+            "models": [{"id": k, "label": v} for k, v in MODEL_CHOICES.items()],
             "ready": ready,
             "setup_hint": hint,
             "language": settings.language,
@@ -74,7 +77,9 @@ def create_app(brain: Any | None = None, transcriber: Any | None = None) -> Fast
     @app.post("/api/chat", response_model=ChatResponse)
     def chat(req: ChatRequest) -> ChatResponse:
         try:
-            reply = app.state.brain.ask(req.text)
+            if req.model and req.model not in MODEL_CHOICES:
+                raise BrainError(f"Unknown model {req.model!r}.")
+            reply = app.state.brain.ask(req.text, model=req.model or None)
         except BrainError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         return ChatResponse(

@@ -89,3 +89,21 @@ def test_health_reports_speech_settings(fake_client):
     data = client.get("/api/health").json()
     assert data["stt"] in ("auto", "local", "browser")
     assert data["whisper_model"] == "tiny"
+
+
+def test_chat_with_a_model_choice(fake_client):
+    client, _ = make_client(fake_client, response([text_block("ok")]))
+    res = client.post("/api/chat", json={"text": "Hi", "model": "haiku"})
+    assert res.json()["model"] == "claude-haiku-5-5"
+
+
+def test_chat_with_an_unknown_model(fake_client):
+    client, _ = make_client(fake_client)
+    res = client.post("/api/chat", json={"text": "Hi", "model": "gpt"})
+    assert res.status_code == 400
+
+
+def test_health_lists_models(fake_client):
+    client, _ = make_client(fake_client)
+    ids = [m["id"] for m in client.get("/api/health").json()["models"]]
+    assert ids == ["", "opus", "sonnet", "haiku"]
