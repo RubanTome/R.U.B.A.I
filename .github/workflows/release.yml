@@ -26,3 +26,6 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          # Optionnel : un token personnel (secret RELEASE_PLEASE_TOKEN) permet à la CI
+          # de se lancer aussi sur la PR de release. Sans lui, GITHUB_TOKEN est utilisé.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
