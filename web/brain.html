@@ -7,6 +7,7 @@
   <title>Brain · R.U.B.A.I</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/brain.css">
+  <link rel="stylesheet" href="/static/common.css">
   <script type="importmap">
     {
       "imports": {
@@ -33,6 +34,10 @@
     </div>
     <span></span>
     <div class="bar-end">
+      <button id="talk" class="talk" type="button" data-state="idle" title="Talk to R.U.B.A.I (hold Space)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        <span id="talk-label">Talk</span>
+      </button>
       <button id="sync" class="sync" type="button" title="Read your Notion pages again">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16m0 4v-4h-4"/></svg>
         <span id="sync-label">Sync Notion</span>
@@ -112,6 +117,10 @@
     <p>This browser cannot draw 3D (WebGL is off). Turn on hardware acceleration in the browser settings, then reload.</p>
   </div>
 
+  <p id="voice-line" class="voice-line" aria-live="polite" hidden></p>
+
+  <script src="/static/common.js"></script>
+  <script src="/static/brain-voice.js"></script>
   <script type="module" src="/static/brain.js"></script>
 </body>
 </html>

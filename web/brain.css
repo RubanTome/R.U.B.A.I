@@ -121,7 +121,40 @@ kbd {
 .sections a:hover { color: var(--text); }
 .sections a[aria-current="page"] { background: #182a52; color: var(--text); }
 
-.bar-end { justify-self: end; }
+.bar-end { justify-self: end; display: flex; align-items: center; gap: 8px; }
+
+/* Talk to R.U.B.A.I from the Brain: hold Space or click. */
+.talk {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(5, 11, 26, 0.6);
+  color: var(--text);
+  font: 600 13px var(--display);
+  letter-spacing: 0.04em;
+  transition: border-color 0.2s, color 0.2s, box-shadow 0.2s;
+}
+.talk svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.talk:hover { border-color: var(--line-strong); }
+.talk[data-state="listening"] { color: var(--ice); border-color: var(--ice); box-shadow: 0 0 14px rgba(159, 225, 255, 0.45); }
+.talk[data-state="thinking"] { color: var(--muted); cursor: progress; }
+
+.voice-line {
+  position: fixed; top: 64px; left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+  max-width: min(640px, 90vw);
+  margin: 0;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(5, 11, 26, 0.75);
+  color: var(--text);
+  font-size: 0.92rem;
+  text-align: center;
+}
+.voice-line small { display: block; color: var(--muted); font-size: 0.8rem; }
 .sync {
   display: inline-flex; align-items: center; gap: 8px;
   padding: 7px 14px;
@@ -210,7 +243,7 @@ kbd {
 
 /* ------------------------------------------------------------ lobes */
 .lobes {
-  position: fixed; left: 22px; bottom: 22px;
+  position: fixed; left: 22px; bottom: 40px;
   z-index: 4;
   list-style: none;
   margin: 0; padding: 0;

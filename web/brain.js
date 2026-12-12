@@ -1147,6 +1147,35 @@ async function start(firstTime = true) {
   else if (firstTime && status.configured && !real && status.state !== "error") refresh();
 }
 
+// ------------------------------------------------------------------ voice commands
+
+// Used by brain-voice.js and common.js: "find Lab 7 DNS in the brain" opens
+// this page and flies to the note. Right after loading, the neurons are
+// still moving: the camera waits until they settle.
+let pendingFocus = null;
+
+function applyFocus({ id, query }) {
+  $("setup").hidden = true;
+  const i = id ? S.byId.get(id) : undefined;
+  if (i !== undefined) {
+    clearSearch();
+    select(i);
+  } else if (query) {
+    search.value = query;
+    runSearch();
+  }
+}
+
+window.rubaiBrain = {
+  focus(id, query) {
+    pendingFocus = { id, query };
+  },
+  search(query) {
+    pendingFocus = { query };
+  },
+  sync: () => refresh(),
+};
+
 // ------------------------------------------------------------------ loop
 
 function resize() {
@@ -1169,6 +1198,11 @@ function frame(now) {
   const dt = Math.min(timer.getDelta(), 0.05);
   const time = timer.getElapsed();
   if (!S.graph) return;
+
+  if (pendingFocus && (S.alpha <= 0.01 || now - S.born > 8000)) {
+    applyFocus(pendingFocus);
+    pendingFocus = null;
+  }
 
   if (S.alpha > 0.01) {
     // As many layout steps as fit in a few milliseconds.

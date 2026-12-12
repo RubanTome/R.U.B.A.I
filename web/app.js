@@ -414,8 +414,12 @@
         lastReplyEl.textContent = data.reply;
         lastReplyEl.hidden = false;
       }
+      if (data.local) Rubai.showMeter({ usage: data.usage, local: true });
       if (data.model) $("model").textContent = data.model;
       if (askedIn !== null) refreshLibrary();
+      // App commands ("open the brain on Lab 7", "switch to Haiku"...): when
+      // the page changes, the next page says the reply.
+      if (Rubai.run(data.ui, data.reply, uiHandlers, "/")) return;
       speak(data.reply);
     } catch (err) {
       $("tokens").classList.remove("live-count");
@@ -464,6 +468,7 @@
     if (steps !== undefined && steps !== null) $("tok-steps").textContent = steps;
     if (sessionUsage) $("tok-session").textContent = formatNumber(sessionUsage.total);
     $("tokens").classList.toggle("live-count", live);
+    Rubai.showMeter({ usage, session: sessionUsage, live });
   }
 
   // ------------------------------------------------------------ sheets
@@ -1258,13 +1263,62 @@
     if (state === "idle" || state === "speaking") send(text);
   });
 
+  // ------------------------------------------------- voice commands (UI)
+  // What the server asks the page to do after an app command (see common.js
+  // and rubai/app_control.py). Commands for the Brain go to the Brain page.
+  async function refreshHealth() {
+    const h = await api("GET", "/api/health");
+    showProviders(h);
+    showModels(h);
+    if (h.model) $("model").textContent = h.model;
+  }
+
+  function pickVoice(cmd) {
+    const options = [...voiceSelect.options].map((o) => o.value);
+    let value = cmd.id ? `neural:${cmd.id}` : null;
+    if (cmd.next) {
+      const pool = options.filter((v) => v.startsWith("neural:"));
+      const list = pool.length ? pool : options;
+      value = list[(list.indexOf(voiceSelect.value) + 1) % list.length];
+    }
+    if (!value || !options.includes(value)) return;
+    voiceSelect.value = value;
+    localStorage.setItem("rubai.voice", value);
+  }
+
+  const fail = (err) => showBanner(escapeHtml(err.message));
+  const uiHandlers = {
+    panel: (cmd) => toggleSheet(cmd.name, !!cmd.name),
+    voice: pickVoice,
+    model: (cmd) => {
+      if (![...modelSelect.options].some((o) => o.value === cmd.id)) return;
+      modelSelect.value = cmd.id;
+      localStorage.setItem("rubai.model", cmd.id);
+    },
+    provider: () => refreshHealth().catch(fail),
+    // Already started by the server; the Brain page shows its progress.
+    brain_sync: () => {},
+    new_chat: () => newConversation().catch(fail),
+    open_chat: (cmd) => {
+      if (!saving) setSaving(true);
+      openConversation(cmd.id);
+    },
+    off_record: () => goEphemeral(),
+    save_chat: () => saveEphemeral().catch(fail),
+    clear_chat: () => clearEphemeral(),
+  };
+
   // ------------------------------------------------------------ startup
   savingToggle.checked = saving;
   $("library-body").hidden = !saving;
   showMode();
 
   // A new page starts off the record with a clean slate, like the screen.
-  fetch("/api/reset", { method: "POST" }).catch(() => {});
+  // Coming back from the Brain page keeps the talk going.
+  if (!Rubai.cameFromApp()) {
+    fetch("/api/reset", { method: "POST" }).catch(() => {});
+    Rubai.resetMeter();
+  }
 
   fetch("/api/health")
     .then((r) => r.json())
@@ -1279,6 +1333,12 @@
       serverDefaultStt = h.stt || "auto";
       applySttChoice();
       if (!h.ready && h.setup_hint) showBanner(escapeHtml(h.setup_hint));
+      // A command started on the Brain page that this page finishes.
+      Rubai.resume(uiHandlers, "/", (reply) => {
+        lastReplyEl.textContent = reply;
+        lastReplyEl.hidden = false;
+        speak(reply);
+      });
     })
     .catch(() => showBanner("The R.U.B.A.I server is not responding."));
 

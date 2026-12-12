@@ -1,0 +1,162 @@
+// Talk to R.U.B.A.I from the Brain page: hold Space (or click "Talk"), say
+// "find Lab 7 DNS", "sync Notion", "back to the voice page"... The server
+// understands app commands without any AI call (rubai/app_control.py); other
+// questions get an answer, read aloud with the voice picked in the settings.
+
+(() => {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const button = $("talk");
+  const label = $("talk-label");
+  const line = $("voice-line");
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  // Same choice as the Voice page's "Speech" setting; Brave blocks the browser's.
+  const sttChoice = localStorage.getItem("rubai.stt") || "auto";
+  const useBrowser = !!SpeechRecognition && !navigator.brave && sttChoice !== "local";
+  let language = "fr-FR";
+  let state = "idle"; // idle | listening | thinking
+  let recognition = null;
+  let heard = "";
+  let recorder = null;
+  let chunks = [];
+  let hideTimer = 0;
+
+  fetch("/api/health")
+    .then((r) => r.json())
+    .then((h) => {
+      if (h.language) language = h.language;
+      document.documentElement.dataset.lang = language;
+    })
+    .catch(() => {});
+
+  function setState(next) {
+    state = next;
+    button.dataset.state = next;
+    label.textContent = { idle: "Talk", listening: "Listening…", thinking: "Thinking…" }[next];
+  }
+
+  function show(text, note = "", stay = false) {
+    clearTimeout(hideTimer);
+    line.replaceChildren(document.createTextNode(text));
+    if (note) {
+      const small = document.createElement("small");
+      small.textContent = note;
+      line.append(small);
+    }
+    line.hidden = !text;
+    if (!stay) hideTimer = setTimeout(() => (line.hidden = true), 7000);
+  }
+
+  // ------------------------------------------------------------ listening
+  async function start() {
+    if (state !== "idle") return;
+    Rubai.stopSpeaking();
+    heard = "";
+    setState("listening");
+    show("…", "Release Space or click again to send", true);
+    if (useBrowser) {
+      recognition = new SpeechRecognition();
+      recognition.lang = language;
+      recognition.interimResults = true;
+      recognition.continuous = true;
+      recognition.onresult = (e) => {
+        heard = [...e.results].map((r) => r[0].transcript).join(" ").trim();
+        show(heard || "…", "Release Space or click again to send", true);
+      };
+      recognition.onerror = () => {};
+      recognition.onend = () => send(heard);
+      recognition.start();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      chunks = [];
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        transcribe(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }));
+      };
+      recorder.start();
+    } catch {
+      setState("idle");
+      show("The microphone is not available.");
+    }
+  }
+
+  function stop() {
+    if (state !== "listening") return;
+    setState("thinking");
+    if (recognition) recognition.stop();
+    else if (recorder && recorder.state !== "inactive") recorder.stop();
+    recognition = null;
+  }
+
+  async function transcribe(blob) {
+    try {
+      const form = new FormData();
+      form.append("audio", blob, "recording.webm");
+      const res = await fetch("/api/transcribe", { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Transcription failed.");
+      send(data.text);
+    } catch (err) {
+      setState("idle");
+      show(err.message);
+    }
+  }
+
+  // ------------------------------------------------------------ answering
+  const handlers = {
+    brain: (cmd) => (cmd.focus ? window.rubaiBrain?.focus(cmd.focus, cmd.query) : window.rubaiBrain?.search(cmd.query)),
+    brain_sync: () => window.rubaiBrain?.sync(),
+    model: (cmd) => localStorage.setItem("rubai.model", cmd.id),
+    voice: (cmd) => cmd.id && localStorage.setItem("rubai.voice", `neural:${cmd.id}`),
+    provider: () => {},
+  };
+
+  async function send(text) {
+    text = (text || "").trim();
+    if (!text) {
+      setState("idle");
+      show("I didn't hear anything.");
+      return;
+    }
+    setState("thinking");
+    show(text, "Thinking…", true);
+    const done = await Rubai.chat(text).catch((err) => ({ type: "error", detail: err.message }));
+    setState("idle");
+    if (done.type !== "done") {
+      show(done.detail || "Something went wrong.");
+      return;
+    }
+    show(done.reply, text);
+    if (!Rubai.run(done.ui, done.reply, handlers, "/")) Rubai.speak(done.reply);
+  }
+
+  // ------------------------------------------------------------ keys
+  const typing = (e) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+  document.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" || typing(e) || e.repeat) return;
+    e.preventDefault();
+    start();
+  });
+  document.addEventListener("keyup", (e) => {
+    if (e.code !== "Space" || typing(e)) return;
+    e.preventDefault();
+    stop();
+  });
+  button.addEventListener("click", () => (state === "listening" ? stop() : start()));
+  // Space must not "click" the button again when it has the focus.
+  button.addEventListener("keyup", (e) => e.code === "Space" && e.preventDefault());
+
+  // A command started on the Voice page that lands here ("find Lab 7").
+  // brain.js (a module) has run by DOMContentLoaded.
+  document.addEventListener("DOMContentLoaded", () =>
+    Rubai.resume(handlers, "/", (reply) => {
+      show(reply);
+      Rubai.speak(reply);
+    }),
+  );
+})();
