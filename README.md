@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="web/logo.svg" alt="R.U.B.A.I emblem: a neon R inside a broken ring, crossed by an orbit" width="180">
+</p>
+
 # R.U.B.A.I
 
 A personal voice assistant in the spirit of J.A.R.V.I.S, powered by **Claude**.
@@ -221,7 +225,7 @@ Good to know:
 
 ## Usage
 
-The home page is only the voice assistant: the orb in the middle. Everything
+The home page is only the voice assistant: the emblem in the middle. Everything
 else slides in when you ask for it:
 
 - **Exchanges** (bottom right, or **T**): what you said and what R.U.B.A.I
@@ -233,13 +237,14 @@ else slides in when you ask for it:
 |---|---|
 | Hold **Space** | Talk (release to send) |
 | **Enter** | Start / stop listening (hands-free) |
-| Click the orb | Same as Enter |
+| Click the emblem | Same as Enter |
 | **Esc** | Stop R.U.B.A.I's voice, or close a panel |
 | **T** | Show / hide the exchanges |
 | **/** or the text field at the bottom | Type instead of talking |
 
-Orb colors: ice blue = waiting, coral = listening, lilac = thinking,
-honey = speaking.
+The emblem in the middle is R.U.B.A.I itself: calm blue while it waits,
+bright cyan following your voice while it listens, indigo with racing rings
+while it thinks, pulsing with its own voice while it speaks.
 
 ### Off the record or saved conversations
 
