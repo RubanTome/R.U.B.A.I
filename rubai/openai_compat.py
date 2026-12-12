@@ -43,8 +43,9 @@ THINK_RE = re.compile(r"<think>.*?(</think>|$)", re.DOTALL | re.IGNORECASE)
 TOOLS_PROMPT = """
 
 Use the tools only when the question needs them, and never invent their
-results. Before any tool that changes something, say in one short sentence
-what you will do and ask the user to confirm."""
+results. Before any other tool that changes the user's data (send, write,
+delete), say in one short sentence what you will do and ask the user to
+confirm."""
 
 
 class OpenAICompatBrain:
