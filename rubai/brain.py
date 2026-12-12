@@ -74,10 +74,14 @@ class Brain:
                 ) from e
             except anthropic.RateLimitError as e:
                 del self.history[checkpoint:]
-                raise BrainError("Trop de requêtes, réessaie dans quelques secondes.") from e
+                raise BrainError(
+                    "Trop de requêtes, réessaie dans quelques secondes."
+                ) from e
             except anthropic.APIConnectionError as e:
                 del self.history[checkpoint:]
-                raise BrainError("Impossible de joindre Claude. Vérifie ta connexion.") from e
+                raise BrainError(
+                    "Impossible de joindre Claude. Vérifie ta connexion."
+                ) from e
             except anthropic.APIStatusError as e:
                 del self.history[checkpoint:]
                 raise BrainError(f"Erreur de l'API Claude ({e.status_code}).") from e
@@ -92,18 +96,18 @@ class Brain:
     def _run(self) -> str:
         tools = skills.tool_definitions()
         for _ in range(MAX_TOOL_ROUNDS):
-            request: dict[str, Any] = dict(
-                model=self.model,
-                max_tokens=16000,
-                system=SYSTEM_PROMPT,
-                messages=self.history,
+            request: dict[str, Any] = {
+                "model": self.model,
+                "max_tokens": 16000,
+                "system": SYSTEM_PROMPT,
+                "messages": self.history,
                 # Effort bas : réponses rapides, idéal pour une conversation orale.
-                output_config={"effort": "low"},
+                "output_config": {"effort": "low"},
                 # Si un filtre de sécurité refuse la demande, l'API réessaie
                 # automatiquement avec un modèle de repli adapté.
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-            )
+                "betas": ["server-side-fallback-2026-07-01"],
+                "fallbacks": "default",
+            }
             if tools:
                 request["tools"] = tools
 
@@ -119,7 +123,9 @@ class Brain:
             if response.stop_reason != "tool_use":
                 return _extract_text(response.content) or "..."
 
-            self.history.append({"role": "user", "content": self._run_tools(response.content)})
+            self.history.append(
+                {"role": "user", "content": self._run_tools(response.content)}
+            )
 
         raise BrainError("Je me suis perdu dans mes outils, peux-tu reformuler ?")
 
@@ -134,7 +140,7 @@ class Brain:
                 results.append(
                     {"type": "tool_result", "tool_use_id": block.id, "content": output}
                 )
-            except Exception as e:  # une compétence en panne ne doit pas tout casser
+            except Exception as e:  # noqa: BLE001 - une compétence en panne ne doit pas tout casser
                 results.append(
                     {
                         "type": "tool_result",
