@@ -155,6 +155,9 @@ To keep answers light, R.U.B.A.I:
 - hides the connector tools a voice assistant never needs (Notion admin,
   skills, files and views, Gmail labels and spam...), whose names would
   otherwise be re-read at every step (`RUBAI_HIDDEN_TOOLS` to change the list);
+- turns off the Claude Docs connector, whose instructions and tools would cost
+  about 1,500 tokens at every step (`RUBAI_DISABLED_CONNECTORS` to choose
+  which connectors to turn off);
 - turns off Claude's extended thinking, which short spoken answers rarely need
   (`RUBAI_THINKING=true` turns it back on);
 - allows at most 8 steps per answer;

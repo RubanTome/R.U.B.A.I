@@ -54,6 +54,11 @@ class Settings:
     # Claude Code tool patterns. Empty = R.U.B.A.I's default list of tools a
     # voice assistant never needs; "none" = hide nothing.
     hidden_tools: str = os.getenv("RUBAI_HIDDEN_TOOLS", "").strip()
+    # Connectors of your Claude account (or MCP servers) R.U.B.A.I turns off,
+    # comma-separated, as named by `claude mcp list` without "claude.ai ".
+    # Empty = "Claude Docs" (its instructions and tools cost ~1,500 tokens at
+    # every step); "none" = keep them all.
+    disabled_connectors: str = os.getenv("RUBAI_DISABLED_CONNECTORS", "").strip()
     # When the conversation reaches this many tokens of context, the next
     # question starts a new conversation: every step re-reads the whole
     # history. 0 = never.
