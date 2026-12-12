@@ -238,6 +238,14 @@ through database relations.
   tokens. Until you connect it, a sample brain is shown.
 - Setup (two minutes) and how syncing works: [docs/BRAIN.md](docs/BRAIN.md).
 
+## Driving the app by voice
+
+Say "va dans le brain et trouve la page Labo 7 DNS", "passe sur Haiku", "mets
+une voix d'homme", "nouvelle conversation" or "synchronise le brain": R.U.B.A.I
+does it. Most commands are understood without any AI call (0 token); the token
+meter in the bottom-left corner of every page shows what each answer costs.
+Full list and how it works: [docs/VOICE_CONTROL.md](docs/VOICE_CONTROL.md).
+
 ## Usage
 
 The home page is only the voice assistant: the emblem in the middle. Everything

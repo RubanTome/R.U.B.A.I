@@ -52,6 +52,8 @@ rubai/
   server.py        HTTP API + serves the interface
   conversations.py saved conversations and folders (SQLite), and switching
                    the brain's context from one conversation to another
+  app_control.py   voice commands for the app itself (open the Brain on a note,
+                   change voice or model...), run without the AI when possible
   stt.py           local speech-to-text (Whisper)
   tts.py           natural voices (edge-tts)
   notion_graph.py  the Brain: reads Notion (pages, mentions, relations) into
@@ -62,6 +64,9 @@ rubai/
     mcp_server.py  serves the skills to Claude Code over MCP
 web/               the interface (index.html, style.css, app.js)
   brain.*          the Brain section: 3D map of the Notion notes (three.js)
+  brain-voice.js   talking from the Brain page
+  common.*         shared by every page: token meter, voice commands that
+                   move from one page to another
   vendor/          three.js and the Chakra Petch font, served locally
 tests/             automated tests (pytest), no API key needed
 ```
