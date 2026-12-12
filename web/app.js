@@ -208,13 +208,17 @@
     }
     const voice = browserVoices.find((v) => v.name === voiceName) || browserVoices[0] || null;
     const sentences = splitSentences(text);
-
+    // "speaking" right away: some browsers never fire onstart (no voice
+    // installed), which used to leave R.U.B.A.I stuck on "Thinking…".
+    setState("speaking");
+    setTimeout(() => {
+      if (state === "speaking" && !speechSynthesis.speaking && !speechSynthesis.pending) setState("idle");
+    }, 2000);
     sentences.forEach((sentence, i) => {
       const u = new SpeechSynthesisUtterance(sentence.trim());
       u.lang = language;
       if (voice) u.voice = voice;
       u.rate = 1.05;
-      if (i === 0) u.onstart = () => setState("speaking");
       if (i === sentences.length - 1) {
         u.onend = () => state === "speaking" && setState("idle");
         u.onerror = () => state === "speaking" && setState("idle");
