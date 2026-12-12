@@ -5,13 +5,13 @@ A personal voice assistant in the spirit of J.A.R.V.I.S, powered by **Claude**.
 Hold **Space**, talk, release: R.U.B.A.I transcribes your voice, asks Claude,
 shows the answer and reads it aloud.
 
-> Version 0.1: voice conversation. Notion notes, email and webcam come next
+> Version 0.x: voice conversation. Notion notes, email and webcam come next
 > (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 
 ## Requirements
 
 - **Python 3.11 or newer** ([python.org](https://www.python.org/downloads/))
-- **Google Chrome** or **Microsoft Edge** (for speech recognition)
+- **Any modern browser**: Chrome, Edge, Firefox, Brave, Safari...
 - **Claude Code**, signed in with your Claude subscription (Pro, Max...):
   [install it](https://code.claude.com/docs/en/setup), run `claude` once in a
   terminal and sign in with your Claude account.
@@ -28,7 +28,7 @@ cd R.U.B.A.I
 
 # 1. Isolated Python environment
 python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
 
 # 2. Dependencies
 pip install -r requirements.txt
@@ -37,10 +37,40 @@ pip install -r requirements.txt
 python -m rubai
 ```
 
-Then open **http://localhost:8000** in Chrome and allow the microphone.
+Then open **http://localhost:8000** in your browser and allow the microphone.
+
+On Windows, if PowerShell refuses to run `Activate.ps1`, run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then try again.
 
 The assistant listens in French by default. To change settings, copy
-`.env.example` to `.env` and edit it (for example `RUBAI_LANGUAGE=en-US`).
+`.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell) and edit
+it, for example `RUBAI_LANGUAGE=en-US`.
+
+## Speech recognition
+
+By default, your voice is transcribed **on your computer** with
+[Whisper](https://github.com/SYSTRAN/faster-whisper): the browser records the
+microphone, and R.U.B.A.I turns the recording into text locally. It works in
+every browser and the audio never leaves your machine.
+
+- On the first start, R.U.B.A.I downloads the Whisper model (about 500 MB for
+  the default `small` model). It is kept in a cache for next time.
+- On a CPU, a short sentence takes a few seconds to transcribe. For faster but
+  less accurate results, set `RUBAI_WHISPER_MODEL=base` (or `tiny`). For better
+  accuracy, try `medium` or `turbo`. An NVIDIA GPU is used automatically when
+  available.
+- `RUBAI_STT=browser` uses the browser's own speech recognition instead
+  (Chrome and Edge only, sends audio to the browser vendor's service, but shows
+  the words live while you talk).
+
+## Which Claude model answers?
+
+The model name is shown next to the R.U.B.A.I title after each answer.
+
+- In subscription mode, R.U.B.A.I uses your Claude Code default model. Type
+  `/model` inside `claude` to see or change it, or set `RUBAI_MODEL` in `.env`
+  (for example `RUBAI_MODEL=opus`).
+- In API mode, the default is `claude-opus-5-5`.
 
 ## Two ways to reach Claude
 

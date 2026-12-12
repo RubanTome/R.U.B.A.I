@@ -2,12 +2,23 @@ from fastapi.testclient import TestClient
 
 from rubai.brain import ApiBrain as Brain
 from rubai.server import create_app
+from rubai.stt import TranscriptionError
 from tests.conftest import response, text_block
+
+
+class FakeTranscriber:
+    model_size = "tiny"
+    ready = True
+
+    def transcribe(self, audio):
+        if not audio:
+            raise TranscriptionError("No audio received.")
+        return f"heard {len(audio)} bytes"
 
 
 def make_client(fake_client, *responses):
     brain = Brain(client=fake_client(*responses))
-    return TestClient(create_app(brain)), brain
+    return TestClient(create_app(brain, FakeTranscriber())), brain
 
 
 def test_health(fake_client):
@@ -32,7 +43,7 @@ def test_chat(fake_client):
     client, _ = make_client(fake_client, response([text_block("Hello Ruben")]))
     res = client.post("/api/chat", json={"text": "Hi"})
     assert res.status_code == 200
-    assert res.json() == {"reply": "Hello Ruben"}
+    assert res.json() == {"reply": "Hello Ruben", "model": "claude-opus-5-5"}
 
 
 def test_empty_chat(fake_client):
@@ -54,3 +65,27 @@ def test_default_backend_is_subscription(monkeypatch):
 
     assert brain_module.settings.backend == "subscription"
     assert isinstance(brain_module.create_brain(), ClaudeCodeBrain)
+
+
+def test_transcribe(fake_client):
+    client, _ = make_client(fake_client)
+    res = client.post(
+        "/api/transcribe", files={"audio": ("rec.webm", b"12345", "audio/webm")}
+    )
+    assert res.status_code == 200
+    assert res.json() == {"text": "heard 5 bytes"}
+
+
+def test_transcribe_empty(fake_client):
+    client, _ = make_client(fake_client)
+    res = client.post(
+        "/api/transcribe", files={"audio": ("rec.webm", b"", "audio/webm")}
+    )
+    assert res.status_code == 400
+
+
+def test_health_reports_speech_settings(fake_client):
+    client, _ = make_client(fake_client)
+    data = client.get("/api/health").json()
+    assert data["stt"] in ("local", "browser")
+    assert data["whisper_model"] == "tiny"

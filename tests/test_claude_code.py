@@ -109,3 +109,14 @@ def test_claude_code_missing(tmp_path, monkeypatch):
     assert not ready and "not found" in hint
     with pytest.raises(BrainError):
         brain.ask("Hi")
+
+
+def test_reports_the_model_that_answered(tmp_path):
+    answer = ok("Hi")
+    answer["modelUsage"] = {
+        "claude-haiku-5-5": {"outputTokens": 3},
+        "claude-sonnet-5-5": {"outputTokens": 120},
+    }
+    brain, _ = make(tmp_path, answer)
+    brain.ask("Hi")
+    assert brain.last_model == "claude-sonnet-5-5"

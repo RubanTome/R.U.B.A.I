@@ -1,6 +1,7 @@
 """R.U.B.A.I web server (FastAPI).
 
 - GET  /            -> the user interface (web/ folder)
+- POST /api/transcribe -> audio recording -> text (local Whisper)
 - POST /api/chat    -> send text to Claude, return its answer
 - POST /api/reset   -> clear the conversation
 - GET  /api/health  -> app status (backend, ready, model, language, skills)
@@ -8,10 +9,11 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -19,6 +21,7 @@ from pydantic import BaseModel, Field
 from . import __version__, skills
 from .brain import BrainError, create_brain
 from .config import settings
+from .stt import Transcriber, TranscriptionError
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -29,11 +32,24 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     reply: str
+    model: str | None = None
 
 
-def create_app(brain: Any | None = None) -> FastAPI:
-    app = FastAPI(title="R.U.B.A.I", version=__version__)
+class TranscribeResponse(BaseModel):
+    text: str
+
+
+def create_app(brain: Any | None = None, transcriber: Any | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # Load the Whisper model at startup so the first question is not slow.
+        if settings.stt == "local":
+            app.state.transcriber.preload_in_background()
+        yield
+
+    app = FastAPI(title="R.U.B.A.I", version=__version__, lifespan=lifespan)
     app.state.brain = brain or create_brain()
+    app.state.transcriber = transcriber or Transcriber()
 
     @app.get("/api/health")
     def health() -> dict:
@@ -46,6 +62,9 @@ def create_app(brain: Any | None = None) -> FastAPI:
             "ready": ready,
             "setup_hint": hint,
             "language": settings.language,
+            "stt": settings.stt,
+            "whisper_model": app.state.transcriber.model_size,
+            "whisper_ready": app.state.transcriber.ready,
             "skills": [s.name for s in skills.all_skills()],
         }
 
@@ -54,9 +73,20 @@ def create_app(brain: Any | None = None) -> FastAPI:
     @app.post("/api/chat", response_model=ChatResponse)
     def chat(req: ChatRequest) -> ChatResponse:
         try:
-            return ChatResponse(reply=app.state.brain.ask(req.text))
+            reply = app.state.brain.ask(req.text)
         except BrainError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
+        return ChatResponse(
+            reply=reply, model=getattr(app.state.brain, "last_model", None)
+        )
+
+    @app.post("/api/transcribe", response_model=TranscribeResponse)
+    def transcribe(audio: UploadFile = File(...)) -> TranscribeResponse:  # noqa: B008
+        try:
+            text = app.state.transcriber.transcribe(audio.file.read())
+        except TranscriptionError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return TranscribeResponse(text=text)
 
     @app.post("/api/reset")
     def reset() -> dict:

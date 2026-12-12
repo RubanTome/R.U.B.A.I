@@ -14,7 +14,9 @@ COPY rubai ./rubai
 COPY web ./web
 
 # Don't run as root inside the container
-RUN useradd --create-home rubai
+RUN useradd --create-home rubai \
+    && mkdir -p /home/rubai/.cache/huggingface \
+    && chown -R rubai:rubai /home/rubai/.cache
 USER rubai
 
 EXPOSE 8000

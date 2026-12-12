@@ -29,7 +29,7 @@ install), a **single brain** that keeps track of the conversation, and
 |---|---|---|
 | Server language | **Python 3.11+ / FastAPI** | The easiest to start with, and the AI ecosystem (Whisper, OpenCV, MediaPipe, Claude SDK) is Python first. |
 | Interface | Plain **web page** (HTML/CSS/JS, no framework) | Nothing to build. Opens on a laptop, a phone, or from a home server. |
-| Speech-to-text | Browser **Web Speech API** (Chrome / Edge) | Free, instant, zero install. |
+| Speech-to-text | **Whisper** on the user's computer (`faster-whisper`), audio recorded by the browser with `MediaRecorder`; optional browser **Web Speech API** | Works in every browser (Brave and Firefox block or lack the Web Speech API), free, private. |
 | Voice | Browser **speechSynthesis** | Same. |
 | Brain | **Claude Code** (`claude -p`) signed in with the user's Claude plan; optional **Claude API** backend (`anthropic` SDK, Claude Opus 5.5) | No per-request billing by default. The API backend is there for servers. |
 | Skills | Python functions, served to Claude Code over **MCP** and passed directly as tools to the API | A skill is written once and works with both backends. |
@@ -46,6 +46,7 @@ rubai/
   brain.py         API backend (conversation + tool loop) and backend selection
   claude_code.py   subscription backend (runs `claude -p`, resumes the session)
   server.py        HTTP API + serves the interface
+  stt.py           local speech-to-text (Whisper)
   skills/          skills Claude can use
     __init__.py    the registry (@skill)
     clock.py       example: current date and time
@@ -56,8 +57,10 @@ tests/             automated tests (pytest), no API key needed
 
 How a question flows:
 
-1. `app.js`: Space held → the browser transcribes the voice live.
-2. Space released → `POST /api/chat {"text": "..."}`.
+1. `app.js`: Space held → the browser records the microphone.
+2. Space released → `POST /api/transcribe` (the recording) → `stt.py` returns
+   the text, then `POST /api/chat {"text": "..."}`. (With `RUBAI_STT=browser`,
+   the browser transcribes live and only the text is sent.)
 3. Subscription backend: `claude_code.py` runs `claude -p`, resuming the same
    Claude Code session so Claude remembers the conversation. Claude Code starts
    the R.U.B.A.I MCP server and calls skills when it needs them.
@@ -94,6 +97,5 @@ Then add `from . import notion` at the bottom of `skills/__init__.py`.
 | **Email** | A `mail.py` skill using the Gmail API (OAuth) or IMAP. Start read-only; sending will always require confirmation. |
 | **Webcam / gestures** | In the browser: `getUserMedia` + MediaPipe (hand and face tracking) in `app.js`, sending Claude only events ("hand raised") or a frame when asked a visual question. |
 | **Wake word** ("Rubai?") | Replace push-to-talk with keyword spotting (openWakeWord / Porcupine). |
-| **Local transcription** | Send audio to the server and transcribe it with `faster-whisper`: works in every browser and nothing leaves your home. |
 | **Memory** | Store conversations and "memories" in SQLite so R.U.B.A.I remembers you between sessions. |
 | **Faster answers** | Stream Claude's answer and speak it sentence by sentence. |

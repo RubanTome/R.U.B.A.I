@@ -49,6 +49,7 @@ class ApiBrain:
         self._client = client
         self.model = model or settings.model or DEFAULT_API_MODEL
         self.history: list[dict[str, Any]] = []
+        self.last_model: str | None = None
         self._lock = threading.Lock()
 
     def status(self) -> tuple[bool, str | None]:
@@ -134,6 +135,8 @@ class ApiBrain:
 
             if response.stop_reason == "refusal":
                 raise BrainError("Sorry, I can't help with that request.")
+
+            self.last_model = getattr(response, "model", None) or self.model
 
             # Send the content back unchanged (thinking blocks included) so
             # Claude keeps track of the conversation.
