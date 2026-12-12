@@ -66,6 +66,7 @@ Every new capability is a **skill** in `rubai/skills/`. Skeleton:
 ```python
 from . import skill
 
+
 @skill(
     name="search_notes",
     description="Searches the user's Notion notes and returns the relevant passages.",
@@ -76,7 +77,7 @@ from . import skill
     },
 )
 def search_notes(query: str) -> str:
-    ...  # call the Notion API
+    return call_notion_api(query)  # to be written
 ```
 
 Then add `from . import notion` at the bottom of `skills/__init__.py`.
