@@ -2,9 +2,12 @@
 //
 // Loop: hold Space (or press Enter / click the reactor)
 //   -> your voice is turned into text, either
-//        * "local" (default): the browser records the mic and the server
-//          transcribes it with Whisper (works in every browser), or
-//        * "browser": the browser's own Web Speech API (Chrome / Edge only)
+//        * "browser": the browser's own speech recognition (Chrome / Edge,
+//          uses Google's or Microsoft's servers, very accurate), or
+//        * "local": the browser records the mic and the server transcribes
+//          it with Whisper (works in every browser, audio stays at home).
+//      "auto" (default) uses "browser" when it works, "local" otherwise.
+//      The choice can be changed in the app and is remembered.
 //   -> the text is sent to the server, which asks Claude
 //   -> the answer is shown and read aloud (browser speech synthesis).
 
@@ -18,6 +21,8 @@
   const logEl = $("log");
   const banner = $("banner");
   const voiceToggle = $("voice-toggle");
+  const sttSelect = $("stt-select");
+  const voiceSelect = $("voice-select");
   const textForm = $("text-form");
   const textInput = $("text-input");
 
@@ -26,7 +31,7 @@
   // Language for speech recognition and the voice; the server sends the
   // configured value (RUBAI_LANGUAGE) on startup.
   let language = "fr-FR";
-  // "local" (Whisper on the server) or "browser" (Web Speech API).
+  // Effective mode: "local" (Whisper on the server) or "browser" (Web Speech API).
   let sttMode = "local";
 
   // --------------------------------------------------------------- state
@@ -63,14 +68,34 @@
 
   // ---------------------------------------------------- speech synthesis
   let voice = null;
+  // "Natural", "Online" (Edge) and "Google" (Chrome) voices sound the most natural.
+  const NICE_VOICE = /natural|online|google|neural|premium|enhanced/i;
 
   function pickVoice() {
     const voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
     const prefix = language.slice(0, 2).toLowerCase();
-    const matching = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
-    // "Google", "Natural" or "Online" voices usually sound the most natural.
-    voice = matching.find((v) => /natural|online|google/i.test(v.name)) || matching[0] || null;
+    let matching = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
+    if (!matching.length) matching = voices;
+    matching.sort((a, b) => NICE_VOICE.test(b.name) - NICE_VOICE.test(a.name));
+
+    // Fill the voice menu, keeping the user's saved choice.
+    const saved = localStorage.getItem("rubai.voice") || "";
+    voiceSelect.innerHTML = '<option value="">Best available</option>';
+    for (const v of matching) {
+      const opt = document.createElement("option");
+      opt.value = v.name;
+      opt.textContent = `${v.name} (${v.lang})`;
+      voiceSelect.append(opt);
+    }
+    voiceSelect.value = matching.some((v) => v.name === saved) ? saved : "";
+    voice = matching.find((v) => v.name === voiceSelect.value) || matching[0] || null;
   }
+
+  voiceSelect.addEventListener("change", () => {
+    localStorage.setItem("rubai.voice", voiceSelect.value);
+    pickVoice();
+    speak(language.startsWith("fr") ? "Bonjour, je suis R.U.B.A.I." : "Hello, I am R.U.B.A.I.");
+  });
 
   if (window.speechSynthesis) {
     pickVoice();
@@ -155,7 +180,9 @@
       // The mic stream stays open between questions: no new prompt each time.
       if (!mediaStream) {
         mediaStream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true },
+          // Echo cancellation stops R.U.B.A.I from hearing its own voice.
+          // Browser noise suppression is off: it distorts speech for Whisper.
+          audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true },
         });
       }
     } catch (err) {
@@ -235,10 +262,11 @@
       } else if (event.error === "network") {
         // Brave and some browsers block the speech service: switch to Whisper.
         wantListening = false;
-        sttMode = "local";
+        browserSpeechBlocked = true;
+        applySttChoice();
         showBanner(
-          "This browser blocks its speech service, so R.U.B.A.I switched to local transcription " +
-            "(Whisper). Try again."
+          "This browser blocks its speech recognition service, so R.U.B.A.I switched to " +
+            "local transcription (Whisper). Try again."
         );
       }
       // "no-speech" and "aborted" are harmless: onend handles them.
@@ -257,6 +285,36 @@
       if (state === "listening") send(text);
     };
   }
+
+  // ------------------------------------------------ choosing the mode
+  // Brave ships the Web Speech API but blocks the service behind it.
+  const isBrave = !!navigator.brave;
+  let browserSpeechBlocked = false;
+  let serverDefaultStt = "auto";
+
+  function browserSpeechWorks() {
+    return !!SpeechRecognition && !isBrave && !browserSpeechBlocked;
+  }
+
+  function applySttChoice() {
+    const choice = localStorage.getItem("rubai.stt") || serverDefaultStt;
+    sttSelect.value = ["auto", "browser", "local"].includes(choice) ? choice : "auto";
+    const browserOption = sttSelect.querySelector('option[value="browser"]');
+    browserOption.disabled = !browserSpeechWorks();
+    browserOption.textContent = browserSpeechWorks()
+      ? "Browser (Google / Microsoft)"
+      : "Browser (not available here)";
+
+    const wantsBrowser = sttSelect.value === "browser" || sttSelect.value === "auto";
+    sttMode = wantsBrowser && browserSpeechWorks() ? "browser" : "local";
+    if (sttMode === "browser" && !recognition) setupRecognition();
+    sttSelect.title = `Now using: ${sttMode === "browser" ? "browser speech recognition" : "Whisper (local)"}`;
+  }
+
+  sttSelect.addEventListener("change", () => {
+    localStorage.setItem("rubai.stt", sttSelect.value);
+    applySttChoice();
+  });
 
   // ------------------------------------------------ start / stop talking
   function startListening() {
@@ -350,12 +408,8 @@
         pickVoice();
       }
       if (h.model) $("model").textContent = h.model;
-      if (h.stt === "browser" && SpeechRecognition) {
-        sttMode = "browser";
-        setupRecognition();
-      } else {
-        sttMode = "local";
-      }
+      serverDefaultStt = h.stt || "auto";
+      applySttChoice();
       if (!h.ready && h.setup_hint) {
         showBanner(h.setup_hint);
       }

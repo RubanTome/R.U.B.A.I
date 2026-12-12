@@ -5,8 +5,9 @@ it into text on your own computer. It works in every browser (Chrome, Edge,
 Firefox, Brave, Safari...) and the audio never leaves your machine.
 
 The model is downloaded once on first use (from Hugging Face) and cached.
-Model sizes: tiny, base, small (default), medium, large-v3, turbo...
-Bigger is more accurate but slower.
+Model sizes: tiny, base, small, medium, large-v3, turbo...
+Bigger is more accurate but slower. By default R.U.B.A.I picks "turbo" when an
+NVIDIA GPU is available and "small" on a CPU.
 """
 
 from __future__ import annotations
@@ -24,6 +25,18 @@ log = logging.getLogger(__name__)
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 
 
+def default_model_size() -> str:
+    """Best model for this machine: large-v3-turbo on a GPU, small on a CPU."""
+    try:
+        import ctranslate2
+
+        if ctranslate2.get_cuda_device_count() > 0:
+            return "turbo"
+    except Exception:  # noqa: BLE001 - no CUDA, missing package...
+        pass
+    return "small"
+
+
 class TranscriptionError(Exception):
     """A readable error to show to the user."""
 
@@ -36,7 +49,7 @@ class Transcriber:
         model_factory: Any = None,
         decoder: Any = None,
     ):
-        self.model_size = model_size or settings.whisper_model
+        self.model_size = model_size or settings.whisper_model or default_model_size()
         # Whisper wants a bare language code: "fr-FR" -> "fr".
         self.language = (language or settings.language).split("-")[0].lower() or None
         self._model_factory = model_factory
@@ -101,10 +114,16 @@ class Transcriber:
 
         segments, _info = model.transcribe(
             samples,
+            # Forcing the language (from RUBAI_LANGUAGE) avoids wrong guesses
+            # on short sentences.
             language=self.language,
             beam_size=5,
+            # Each question is short and independent: don't let the model
+            # loop on its own previous text.
+            condition_on_previous_text=False,
             # Skip silences: faster, and avoids "hallucinated" words.
             vad_filter=True,
+            vad_parameters={"min_silence_duration_ms": 500},
         )
         return " ".join(s.text.strip() for s in segments).strip()
 

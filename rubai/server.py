@@ -42,8 +42,9 @@ class TranscribeResponse(BaseModel):
 def create_app(brain: Any | None = None, transcriber: Any | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        # Load the Whisper model at startup so the first question is not slow.
-        if settings.stt == "local":
+        # Load the Whisper model at startup so the first local transcription
+        # is not slow ("auto" may need it in browsers without speech recognition).
+        if settings.stt in ("local", "auto"):
             app.state.transcriber.preload_in_background()
         yield
 

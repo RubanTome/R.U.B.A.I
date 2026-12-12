@@ -40,7 +40,18 @@ h1 {
 .model { color: var(--muted); font-size: 0.8rem; letter-spacing: 0.05em; }
 
 .header-actions { display: flex; gap: 16px; align-items: center; }
-.toggle { color: var(--muted); font-size: 0.9rem; cursor: pointer; }
+.toggle, .setting { color: var(--muted); font-size: 0.9rem; cursor: pointer; }
+.setting select {
+  margin-left: 6px;
+  max-width: 220px;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid rgba(56, 214, 255, 0.3);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+@media (max-width: 900px) { .header-actions { flex-wrap: wrap; justify-content: flex-end; } }
 
 button {
   font: inherit;

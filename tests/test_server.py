@@ -87,5 +87,5 @@ def test_transcribe_empty(fake_client):
 def test_health_reports_speech_settings(fake_client):
     client, _ = make_client(fake_client)
     data = client.get("/api/health").json()
-    assert data["stt"] in ("local", "browser")
+    assert data["stt"] in ("auto", "local", "browser")
     assert data["whisper_model"] == "tiny"

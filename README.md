@@ -11,7 +11,7 @@ shows the answer and reads it aloud.
 ## Requirements
 
 - **Python 3.11 or newer** ([python.org](https://www.python.org/downloads/))
-- **Any modern browser**: Chrome, Edge, Firefox, Brave, Safari...
+- **Any modern browser**: Chrome, Edge, Firefox, Brave, Safari... (Edge or Chrome give the best recognition and voices)
 - **Claude Code**, signed in with your Claude subscription (Pro, Max...):
   [install it](https://code.claude.com/docs/en/setup), run `claude` once in a
   terminal and sign in with your Claude account.
@@ -46,22 +46,31 @@ The assistant listens in French by default. To change settings, copy
 `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell) and edit
 it, for example `RUBAI_LANGUAGE=en-US`.
 
-## Speech recognition
+## Speech recognition and voice
 
-By default, your voice is transcribed **on your computer** with
-[Whisper](https://github.com/SYSTRAN/faster-whisper): the browser records the
-microphone, and R.U.B.A.I turns the recording into text locally. It works in
-every browser and the audio never leaves your machine.
+Pick how your voice is turned into text with the **Speech** menu at the top
+of the app (your choice is remembered):
 
-- On the first start, R.U.B.A.I downloads the Whisper model (about 500 MB for
-  the default `small` model). It is kept in a cache for next time.
-- On a CPU, a short sentence takes a few seconds to transcribe. For faster but
-  less accurate results, set `RUBAI_WHISPER_MODEL=base` (or `tiny`). For better
-  accuracy, try `medium` or `turbo`. An NVIDIA GPU is used automatically when
-  available.
-- `RUBAI_STT=browser` uses the browser's own speech recognition instead
-  (Chrome and Edge only, sends audio to the browser vendor's service, but shows
-  the words live while you talk).
+| Choice | How it works | Browsers |
+|---|---|---|
+| **Auto** (default) | Browser recognition when it works, Whisper otherwise | All |
+| **Browser** | The browser's own recognition (Google in Chrome, Microsoft in Edge): very accurate, words appear live, audio goes to their servers | Chrome, Edge |
+| **Whisper (local)** | The browser records, R.U.B.A.I transcribes on your computer with [Whisper](https://github.com/SYSTRAN/faster-whisper): audio never leaves your machine | All, including Brave and Firefox |
+
+Brave blocks the browser recognition service, so Auto uses Whisper there.
+
+About Whisper:
+
+- On the first use, R.U.B.A.I downloads the model and keeps it in a cache. With
+  an NVIDIA GPU it picks `turbo` (the most accurate, about 1.6 GB); on a CPU it
+  picks `small` (about 500 MB).
+- Set `RUBAI_WHISPER_MODEL` to choose: `base` or `tiny` are faster but less
+  accurate, `medium` or `turbo` are more accurate but slower on a CPU.
+
+The **Voice** menu picks the voice that reads answers. Voices come from your
+browser and system: Edge has natural Microsoft voices, Chrome has Google voices,
+while Brave and Firefox only have your system's voices, which sound more robotic.
+For the most natural voice, use Edge or Chrome.
 
 ## Which Claude model answers?
 
