@@ -66,6 +66,14 @@ About Whisper:
   picks `small` (about 500 MB).
 - Set `RUBAI_WHISPER_MODEL` to choose: `base` or `tiny` are faster but less
   accurate, `medium` or `turbo` are more accurate but slower on a CPU.
+- Accuracy mostly depends on the model size, so on the hardware: projects with
+  excellent Whisper results (like OpenJarvis) run a large model on an NVIDIA GPU.
+  With a GPU, R.U.B.A.I does the same automatically (`turbo` in float16). On a
+  CPU, `small` is the best trade-off; `RUBAI_WHISPER_MODEL=turbo` works too but
+  takes several seconds per sentence.
+- R.U.B.A.I gives Whisper a short example sentence so it knows the assistant's
+  name and punctuates properly. Add your own words (names, projects) with
+  `RUBAI_WHISPER_PROMPT`.
 
 The **Voice** menu picks the voice that reads answers. Voices come from your
 browser and system: Edge has natural Microsoft voices, Chrome has Google voices,

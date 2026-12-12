@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 import threading
 from typing import Any
 
@@ -25,16 +26,31 @@ log = logging.getLogger(__name__)
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 
 
-def default_model_size() -> str:
-    """Best model for this machine: large-v3-turbo on a GPU, small on a CPU."""
+def has_cuda_gpu() -> bool:
     try:
         import ctranslate2
 
-        if ctranslate2.get_cuda_device_count() > 0:
-            return "turbo"
+        return ctranslate2.get_cuda_device_count() > 0
     except Exception:  # noqa: BLE001 - no CUDA, missing package...
-        pass
-    return "small"
+        return False
+
+
+def default_model_size() -> str:
+    """Best model for this machine: large-v3-turbo on a GPU, small on a CPU."""
+    return "turbo" if has_cuda_gpu() else "small"
+
+
+# A short example sentence in the user's language. Whisper uses it as a hint:
+# it learns the assistant's name and writes proper punctuation.
+PROMPTS = {
+    "fr": "Bonjour R.U.B.A.I, est-ce que tu peux m'aider ? Merci beaucoup.",
+    "en": "Hello R.U.B.A.I, can you help me? Thank you very much.",
+    "es": "Hola R.U.B.A.I, ¿puedes ayudarme? Muchas gracias.",
+    "de": "Hallo R.U.B.A.I, kannst du mir helfen? Vielen Dank.",
+}
+
+# Segments Whisper itself rates as probably not speech are dropped.
+NO_SPEECH_THRESHOLD = 0.6
 
 
 class TranscriptionError(Exception):
@@ -50,6 +66,9 @@ class Transcriber:
         decoder: Any = None,
     ):
         self.model_size = model_size or settings.whisper_model or default_model_size()
+        self.initial_prompt = settings.whisper_prompt or PROMPTS.get(
+            (language or settings.language).split("-")[0].lower()
+        )
         # Whisper wants a bare language code: "fr-FR" -> "fr".
         self.language = (language or settings.language).split("-")[0].lower() or None
         self._model_factory = model_factory
@@ -70,11 +89,18 @@ class Transcriber:
                     "Loading Whisper model %r (first time: download)...",
                     self.model_size,
                 )
-                # device="auto" uses an NVIDIA GPU when available, else the CPU.
-                # int8 keeps memory low and is fast on a CPU.
-                self._model = factory(
-                    self.model_size, device="auto", compute_type="int8"
-                )
+                # Like OpenJarvis: float16 on an NVIDIA GPU (fast and precise),
+                # int8 on a CPU (low memory), using the CPU cores available.
+                if has_cuda_gpu():
+                    options = {"device": "cuda", "compute_type": "float16"}
+                else:
+                    cores = os.cpu_count() or 4
+                    options = {
+                        "device": "cpu",
+                        "compute_type": "int8",
+                        "cpu_threads": min(cores, 8),
+                    }
+                self._model = factory(self.model_size, **options)
                 log.info("Whisper model %r ready.", self.model_size)
             return self._model
 
@@ -121,11 +147,21 @@ class Transcriber:
             # Each question is short and independent: don't let the model
             # loop on its own previous text.
             condition_on_previous_text=False,
+            initial_prompt=self.initial_prompt,
             # Skip silences: faster, and avoids "hallucinated" words.
             vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 500},
+            vad_parameters={
+                "threshold": 0.5,
+                "min_silence_duration_ms": 500,
+                "speech_pad_ms": 200,
+            },
         )
-        return " ".join(s.text.strip() for s in segments).strip()
+        kept = [
+            s.text.strip()
+            for s in segments
+            if getattr(s, "no_speech_prob", 0.0) < NO_SPEECH_THRESHOLD
+        ]
+        return " ".join(t for t in kept if t).strip()
 
     def _decode(self, audio: bytes) -> Any:
         decoder = self._decoder
