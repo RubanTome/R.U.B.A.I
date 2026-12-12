@@ -145,12 +145,24 @@ answers (in amber), then the final count (in cyan):
 To keep answers light, R.U.B.A.I:
 
 - lets Claude Code load the tools of your connectors only when needed (tool
-  search) instead of sending all their definitions with every step;
+  search) instead of sending all their definitions with every step, and asks
+  Claude to load only the exact tool it needs (a keyword search would load
+  five tools, with their long definitions, re-read at every step);
 - leaves out your CLAUDE.md files, memory, skills and slash commands, which are
   meant for coding sessions;
+- gives Claude the local date and time with each question, so "what do I
+  have on Monday?" needs no extra step to look up today's date;
+- hides the connector tools a voice assistant never needs (Notion admin,
+  skills, files and views, Gmail labels and spam...), whose names would
+  otherwise be re-read at every step (`RUBAI_HIDDEN_TOOLS` to change the list);
+- turns off Claude's extended thinking, which short spoken answers rarely need
+  (`RUBAI_THINKING=true` turns it back on);
 - allows at most 8 steps per answer;
 - starts a new conversation after 30 minutes without a question
-  (`RUBAI_SESSION_IDLE_MINUTES`, 0 = never), so an old history is not re-read.
+  (`RUBAI_SESSION_IDLE_MINUTES`, 0 = never), so an old history is not re-read;
+- starts a new conversation when the history reaches 25,000 tokens
+  (`RUBAI_SESSION_MAX_TOKENS`, 0 = never), except to receive your "yes" to an
+  action Claude proposed.
 
 ## Your connected apps (Notion, Gmail, Calendar...)
 

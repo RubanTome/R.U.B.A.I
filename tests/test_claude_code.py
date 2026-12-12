@@ -1,11 +1,18 @@
 import json
 import subprocess
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from rubai.brain import BrainError
-from rubai.claude_code import LOGIN_HINT, ClaudeCodeBrain
+from rubai.claude_code import (
+    HIDDEN_TOOLS,
+    LOGIN_HINT,
+    ClaudeCodeBrain,
+    hidden_tools,
+    with_current_time,
+)
 
 
 class FakeRunner:
@@ -52,7 +59,9 @@ def test_answer_and_command_line(tmp_path, monkeypatch):
     assert brain.ask("Hi") == "Hello Ruben"
     call = runner.calls[0]
     assert call.args[:2] == ["claude", "-p"]
-    assert call.input == "Hi"
+    # The question comes with the local date and time.
+    assert call.input.startswith("[Now: ")
+    assert call.input.endswith("]\nHi")
     # Only ToolSearch: connector tools are loaded on demand, not all upfront.
     assert call.args[call.args.index("--tools") + 1] == "ToolSearch"
     assert "--disable-slash-commands" in call.args
@@ -61,7 +70,9 @@ def test_answer_and_command_line(tmp_path, monkeypatch):
     assert "--resume" not in call.args
     # Never bill an API account: the key must not reach Claude Code.
     assert "ANTHROPIC_API_KEY" not in call.env
-    assert (tmp_path / "system-prompt.txt").read_text(encoding="utf-8")
+    prompt = (tmp_path / "system-prompt.txt").read_text(encoding="utf-8")
+    # Connector tools are loaded one by one by exact name, not by keywords.
+    assert '"select:<exact tool name>"' in prompt
     mcp = json.loads((tmp_path / "mcp.json").read_text(encoding="utf-8"))
     assert mcp["mcpServers"]["rubai"]["args"] == ["-m", "rubai.skills.mcp_server"]
     assert mcp["mcpServers"]["rubai"]["env"]["RUBAI_WORKDIR"] == str(tmp_path)
@@ -280,3 +291,70 @@ def test_a_long_pause_starts_a_new_conversation(tmp_path, monkeypatch):
     brain._last_answer_at -= 120  # two minutes later
     brain.ask("third")
     assert "--resume" not in runner.calls[2].args
+
+
+def test_the_current_time_is_given_with_the_question():
+    now = datetime(2026, 12, 12, 12, 51, tzinfo=timezone(timedelta(hours=1)))
+    assert with_current_time("Qu'ai-je lundi ?", now) == (
+        "[Now: Saturday 12 December 2026, 12:51 (UTC+01:00)]\nQu'ai-je lundi ?"
+    )
+
+
+def test_thinking_is_off_unless_asked(tmp_path):
+    brain, runner = make(tmp_path, ok("One"), ok("Two"))
+    brain.ask("Hi")
+    assert runner.calls[0].env["CLAUDE_CODE_DISABLE_THINKING"] == "1"
+    brain.thinking = True
+    brain.ask("Hi")
+    assert "CLAUDE_CODE_DISABLE_THINKING" not in runner.calls[1].env
+
+
+def test_useless_connector_tools_are_hidden(tmp_path):
+    brain, runner = make(tmp_path, ok("Hi"))
+    brain.ask("Hi")
+    args = runner.calls[0].args
+    hidden = args[args.index("--disallowedTools") + 1].split(",")
+    assert hidden == list(HIDDEN_TOOLS)
+    assert "mcp__*__notion-*skill*" in hidden
+    # Nothing a voice assistant uses is hidden.
+    for pattern in hidden:
+        assert "calendar-list-events" not in pattern
+        assert "search" not in pattern
+
+
+def test_hidden_tools_setting():
+    assert hidden_tools("") == list(HIDDEN_TOOLS)
+    assert hidden_tools("none") == []
+    assert hidden_tools(" mcp__a__x , mcp__b__* ") == ["mcp__a__x", "mcp__b__*"]
+
+
+def finished_step(input_tokens, cache_read):
+    usage = {"input_tokens": input_tokens, "cache_read_input_tokens": cache_read}
+    return [
+        {
+            "type": "stream_event",
+            "event": {"type": "message_start", "message": {"usage": usage}},
+        },
+        {"type": "stream_event", "event": {"type": "message_stop"}},
+    ]
+
+
+def test_a_long_history_starts_a_new_conversation(tmp_path):
+    brain, runner = make(
+        tmp_path,
+        [*finished_step(100, 9000), ok("One", "abc")],
+        [*finished_step(200, 30000), ok("Two", "abc")],
+        [*finished_step(100, 31000), ok("Three", "abc")],
+        ok("Four", "def"),
+    )
+    brain._max_context = 25000
+    brain.ask("first")
+    assert brain.last_context == 9100
+    brain.ask("second")
+    assert "--resume" in runner.calls[1].args
+    assert brain.last_context == 30200
+    # Over the limit, but a "yes" must reach the conversation it answers.
+    brain.ask("oui vas-y")
+    assert "--resume" in runner.calls[2].args
+    brain.ask("next question")
+    assert "--resume" not in runner.calls[3].args

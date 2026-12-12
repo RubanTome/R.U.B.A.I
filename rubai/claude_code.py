@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -42,6 +43,39 @@ LEAN_ENV = {
     "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
 }
+# Connector tools a voice assistant never needs. Each tool name is listed in
+# the context at every step, even before Claude loads it: hiding these keeps
+# the list short. Patterns use Claude Code's permission syntax ("*" = any).
+HIDDEN_TOOLS = (
+    # Notion: workspace admin, skills, versions, files, views and sidebar.
+    "mcp__*__notion-*skill*",
+    "mcp__*__notion-*sidebar*",
+    "mcp__*__notion-*version*",
+    "mcp__*__notion-*suggested-edit*",
+    "mcp__*__notion-*-view",
+    "mcp__*__notion-*attachment*",
+    "mcp__*__notion-*file*",
+    "mcp__*__notion-*folder*",
+    "mcp__*__notion-*setup*",
+    "mcp__*__notion-get-tool-access",
+    "mcp__*__notion-get-groups",
+    "mcp__*__notion-create-database",
+    "mcp__*__notion-delete-databases",
+    "mcp__*__notion-update-data-source",
+    "mcp__*__notion-convert-to-meetings-database",
+    "mcp__*__notion-delete-comment",
+    "mcp__*__notion-set-comment-reaction",
+    "mcp__*__notion-update-page-favorites",
+    "mcp__*__notion-list-page-backlinks",
+    "mcp__*__notion-calendar-list-calendar-resources",
+    # Gmail: labels admin, spam, sensitive labels, attachments.
+    "mcp__*__*_sensitive_*",
+    "mcp__*__*spam*",
+    "mcp__*__create_label",
+    "mcp__*__update_label",
+    "mcp__*__delete_label",
+    "mcp__*__download_gmail_attachment",
+)
 # Live token counts are sent at most this often (seconds).
 USAGE_EVENT_INTERVAL = 0.15
 
@@ -104,12 +138,15 @@ INSTALL_HINT = (
 
 CONNECTORS_PROMPT = """
 
-You may have tools for the apps the user connected to their Claude account
-(Notion, Gmail, Google Calendar...). Use them to answer questions about their
-data. Reading is always allowed. Before anything that changes data (creating,
-sending, updating, deleting), say in one short sentence exactly what you will
-do and ask the user to confirm: such tools are blocked until they say yes.
-If no tool exists for an app the user mentions, say it is not connected yet."""
+Tools of the apps the user connected (Notion, Gmail, Calendar...) are listed
+by name only. To use one, load exactly that tool with ToolSearch and the query
+"select:<exact tool name>" (comma-separated names if you need several at once),
+never a keyword search: it loads several large tools you don't need. Then ask
+the tool for as little data as possible (exact dates, few results).
+Reading is always allowed. Before any change (create, send, update, delete),
+say in one short sentence what you will do and ask the user to confirm: changes
+are blocked until they say yes. If no tool exists for an app the user mentions,
+say it is not connected yet."""
 
 
 class ClaudeCodeBrain:
@@ -137,6 +174,10 @@ class ClaudeCodeBrain:
         self.last_steps = 0
         self._last_answer_at = 0.0
         self._idle_seconds = settings.session_idle_minutes * 60
+        self.thinking = settings.thinking
+        # Context size (tokens) of the last step of the last answer.
+        self.last_context = 0
+        self._max_context = settings.session_max_tokens
         self._runner = runner
         self._timeout = timeout
         self._lock = threading.Lock()
@@ -154,6 +195,7 @@ class ClaudeCodeBrain:
     def reset(self) -> None:
         with self._lock:
             self.session_id = None
+            self.last_context = 0
             self.session_usage = Usage()
 
     # -------------------------------------------------------------- chat
@@ -178,15 +220,23 @@ class ClaudeCodeBrain:
             if self.session_id and self._idle_seconds and idle > self._idle_seconds:
                 # Long pause: start fresh instead of re-reading an old history.
                 self.session_id = None
+            too_long = self._max_context and self.last_context > self._max_context
+            # Long history: start fresh rather than re-read it all at each step
+            # (but keep it for a "yes" that confirms an action Claude proposed).
+            if self.session_id and too_long and not permissions.is_confirmation(text):
+                self.session_id = None
             self._prepare_workdir()
             permissions.start_turn(text, self.workdir)
             try:
-                data = self._call(text, model or self.model, on_event)
+                data = self._call(
+                    with_current_time(text), model or self.model, on_event
+                )
             finally:
                 permissions.end_turn(self.workdir)
             self._last_answer_at = time.monotonic()
             self.last_usage = Usage.from_api(data.get("usage"))
             self.last_steps = int(data.get("num_turns") or 0)
+            self.last_context = int(data.get("_context") or 0)
             self.session_usage = self.session_usage + self.last_usage
             self.session_id = data.get("session_id") or self.session_id
             self.last_model = _main_model(data) or self.last_model
@@ -231,6 +281,10 @@ class ClaudeCodeBrain:
             "--effort",
             "low",
         ]
+        hidden = hidden_tools()
+        if hidden:
+            # Hidden tools are not even listed by name in the context.
+            args += ["--disallowedTools", ",".join(hidden)]
         if model:
             args += ["--model", model]
         if self.session_id:
@@ -238,6 +292,9 @@ class ClaudeCodeBrain:
 
         env = {k: v for k, v in os.environ.items() if k not in API_BILLING_VARS}
         env.update(LEAN_ENV)
+        if not self.thinking:
+            # No extended thinking: fewer output tokens, faster answers.
+            env["CLAUDE_CODE_DISABLE_THINKING"] = "1"
         meter = UsageMeter()
         result: dict[str, Any] = {}
         other_output: list[str] = []
@@ -290,6 +347,7 @@ class ClaudeCodeBrain:
                 raise BrainError(LOGIN_HINT)
             raise BrainError(f"Claude Code error: {detail[:300] or 'no output'}")
         data = result
+        data["_context"] = meter.last_context
 
         if data.get("subtype") == "error_max_turns":
             raise BrainError(
@@ -333,6 +391,31 @@ class ClaudeCodeBrain:
         (self.workdir / "mcp.json").write_text(
             json.dumps(mcp_config, indent=2), encoding="utf-8"
         )
+
+
+def hidden_tools(value: str | None = None) -> list[str]:
+    """Tool patterns hidden from Claude: RUBAI_HIDDEN_TOOLS or the default list."""
+    value = settings.hidden_tools if value is None else value.strip()
+    if not value:
+        return list(HIDDEN_TOOLS)
+    if value.lower() == "none":
+        return []
+    return [p.strip() for p in value.split(",") if p.strip()]
+
+
+def with_current_time(text: str, now: datetime | None = None) -> str:
+    """Put the local date and time in front of the question.
+
+    Claude doesn't know the time, nor reliably the day of the week. Without it,
+    a question like "what do I have on Monday?" costs extra tool rounds (load
+    the clock tool, call it), and each round re-reads the whole context. The
+    line goes in the message, not the system prompt, so the cached prompt
+    stays the same from one question to the next.
+    """
+    now = now or datetime.now().astimezone()
+    offset = now.strftime("%z")
+    stamp = f"{now:%A %d %B %Y, %H:%M} (UTC{offset[:3]}:{offset[3:]})"
+    return f"[Now: {stamp}]\n{text}"
 
 
 def _main_model(data: dict[str, Any]) -> str | None:

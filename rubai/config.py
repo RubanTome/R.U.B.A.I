@@ -42,6 +42,22 @@ class Settings:
     session_idle_minutes: float = float(
         os.getenv("RUBAI_SESSION_IDLE_MINUTES", "30") or 0
     )
+    # Let Claude think before answering (subscription mode). Off by default:
+    # short spoken answers rarely need it, and thinking costs output tokens.
+    thinking: bool = os.getenv("RUBAI_THINKING", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    # Connector tools hidden from Claude (subscription mode), as comma-separated
+    # Claude Code tool patterns. Empty = R.U.B.A.I's default list of tools a
+    # voice assistant never needs; "none" = hide nothing.
+    hidden_tools: str = os.getenv("RUBAI_HIDDEN_TOOLS", "").strip()
+    # When the conversation reaches this many tokens of context, the next
+    # question starts a new conversation: every step re-reads the whole
+    # history. 0 = never.
+    session_max_tokens: int = int(os.getenv("RUBAI_SESSION_MAX_TOKENS", "25000") or 0)
     host: str = os.getenv("RUBAI_HOST", "127.0.0.1")
     port: int = int(os.getenv("RUBAI_PORT", "8000"))
 
