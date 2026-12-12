@@ -1,0 +1,7 @@
+# Python linter configuration (https://docs.astral.sh/ruff/)
+target-version = "py311"
+extend-exclude = [".venv", "venv", "build", "dist"]
+
+[lint]
+# E/F: core errors, I: import sorting, B: common bugs, UP: modern syntax
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]

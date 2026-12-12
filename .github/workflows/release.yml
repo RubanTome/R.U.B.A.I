@@ -1,0 +1,31 @@
+name: Release
+
+# On every push to main, release-please opens (or updates) a
+# "chore: release x.y.z" PR with the CHANGELOG and the next version number,
+# computed from Conventional Commits:
+#   fix:  -> patch (0.1.0 -> 0.1.1)
+#   feat: -> minor (0.1.0 -> 0.2.0)
+#   feat!: / BREAKING CHANGE -> major (a minor bump while still on 0.x)
+# Merging that PR creates the vX.Y.Z tag and the GitHub release.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v5
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          # Optional: a personal access token (RELEASE_PLEASE_TOKEN secret) lets CI
+          # also run on the release PR. Falls back to GITHUB_TOKEN.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
