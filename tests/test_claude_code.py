@@ -10,6 +10,8 @@ from rubai.claude_code import (
     HIDDEN_TOOLS,
     LOGIN_HINT,
     ClaudeCodeBrain,
+    connector_settings,
+    disabled_connectors,
     hidden_tools,
     with_current_time,
 )
@@ -304,6 +306,11 @@ def test_thinking_is_off_unless_asked(tmp_path):
     brain, runner = make(tmp_path, ok("One"), ok("Two"))
     brain.ask("Hi")
     assert runner.calls[0].env["CLAUDE_CODE_DISABLE_THINKING"] == "1"
+    assert runner.calls[0].env["MAX_THINKING_TOKENS"] == "0"
+    args = runner.calls[0].args
+    assert (
+        json.loads(args[args.index("--settings") + 1])["alwaysThinkingEnabled"] is False
+    )
     brain.thinking = True
     brain.ask("Hi")
     assert "CLAUDE_CODE_DISABLE_THINKING" not in runner.calls[1].env
@@ -314,7 +321,7 @@ def test_useless_connector_tools_are_hidden(tmp_path):
     brain.ask("Hi")
     args = runner.calls[0].args
     hidden = args[args.index("--disallowedTools") + 1].split(",")
-    assert hidden == list(HIDDEN_TOOLS)
+    assert hidden[: len(HIDDEN_TOOLS)] == list(HIDDEN_TOOLS)
     assert "mcp__*__notion-*skill*" in hidden
     # Nothing a voice assistant uses is hidden.
     for pattern in hidden:
@@ -358,3 +365,25 @@ def test_a_long_history_starts_a_new_conversation(tmp_path):
     assert "--resume" in runner.calls[2].args
     brain.ask("next question")
     assert "--resume" not in runner.calls[3].args
+
+
+def test_claude_docs_is_turned_off(tmp_path):
+    brain, runner = make(tmp_path, ok("Hi"))
+    brain.ask("Hi")
+    args = runner.calls[0].args
+    denied = json.loads(args[args.index("--settings") + 1])["deniedMcpServers"]
+    names = [entry["serverName"] for entry in denied]
+    assert "claude.ai Claude Docs" in names
+    assert "claude_ai_Claude_Docs" in names
+    hidden = args[args.index("--disallowedTools") + 1].split(",")
+    assert "mcp__claude_ai_Claude_Docs__*" in hidden
+
+
+def test_disabled_connectors_setting():
+    assert disabled_connectors("") == ["Claude Docs"]
+    assert disabled_connectors("none") == []
+    assert disabled_connectors("Gmail, onenote") == ["Gmail", "onenote"]
+    names = [
+        e["serverName"] for e in connector_settings(["onenote"])["deniedMcpServers"]
+    ]
+    assert names == ["onenote", "claude.ai onenote", "claude_ai_onenote"]

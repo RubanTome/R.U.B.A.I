@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -75,7 +76,15 @@ HIDDEN_TOOLS = (
     "mcp__*__update_label",
     "mcp__*__delete_label",
     "mcp__*__download_gmail_attachment",
+    # Notion AI's workspace context: large, and loaded upfront by Claude Code.
+    "mcp__*__notion-get-context",
+    # The local date and time already come with each question.
+    "mcp__rubai__current_datetime",
 )
+# Connectors turned off by default: Claude Docs sends long instructions and
+# loads three tools with their full definitions at every step, and a voice
+# assistant doesn't write documents.
+DISABLED_CONNECTORS = ("Claude Docs",)
 # Live token counts are sent at most this often (seconds).
 USAGE_EVENT_INTERVAL = 0.15
 
@@ -281,7 +290,15 @@ class ClaudeCodeBrain:
             "--effort",
             "low",
         ]
-        hidden = hidden_tools()
+        off = disabled_connectors()
+        # Unused connectors are not loaded (no instructions, no tools), and
+        # thinking stays off even if "always think" is on in your settings.
+        extra_settings = {
+            **connector_settings(off),
+            "alwaysThinkingEnabled": self.thinking,
+        }
+        args += ["--settings", json.dumps(extra_settings)]
+        hidden = hidden_tools() + connector_tools(off)
         if hidden:
             # Hidden tools are not even listed by name in the context.
             args += ["--disallowedTools", ",".join(hidden)]
@@ -295,6 +312,7 @@ class ClaudeCodeBrain:
         if not self.thinking:
             # No extended thinking: fewer output tokens, faster answers.
             env["CLAUDE_CODE_DISABLE_THINKING"] = "1"
+            env["MAX_THINKING_TOKENS"] = "0"
         meter = UsageMeter()
         result: dict[str, Any] = {}
         other_output: list[str] = []
@@ -401,6 +419,41 @@ def hidden_tools(value: str | None = None) -> list[str]:
     if value.lower() == "none":
         return []
     return [p.strip() for p in value.split(",") if p.strip()]
+
+
+def disabled_connectors(value: str | None = None) -> list[str]:
+    """Connectors turned off: RUBAI_DISABLED_CONNECTORS or the default list."""
+    value = settings.disabled_connectors if value is None else value.strip()
+    if not value:
+        return list(DISABLED_CONNECTORS)
+    if value.lower() == "none":
+        return []
+    return [n.strip() for n in value.split(",") if n.strip()]
+
+
+def connector_settings(names: list[str]) -> dict[str, Any]:
+    """Claude Code settings that keep these connectors from loading at all."""
+    denied = []
+    for name in names:
+        # A connector is called "claude.ai Notion" by `claude mcp list` and
+        # "claude_ai_Notion" in tool names; a user MCP server keeps its name.
+        for variant in (name, f"claude.ai {name}", "claude_ai_" + _slug(name)):
+            entry = {"serverName": variant}
+            if entry not in denied:
+                denied.append(entry)
+    return {"deniedMcpServers": denied}
+
+
+def connector_tools(names: list[str]) -> list[str]:
+    """Tool patterns of these connectors, hidden too in case one still loads."""
+    patterns = []
+    for name in names:
+        patterns += [f"mcp__claude_ai_{_slug(name)}__*", f"mcp__{_slug(name)}__*"]
+    return patterns
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "_", name)
 
 
 def with_current_time(text: str, now: datetime | None = None) -> str:
