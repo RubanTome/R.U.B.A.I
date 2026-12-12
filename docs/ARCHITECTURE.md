@@ -52,14 +52,15 @@ rubai/
   server.py        HTTP API + serves the interface
   conversations.py saved conversations and folders (SQLite), and switching
                    the brain's context from one conversation to another
-  app_control.py   voice commands for the app itself (open the Brain on a note,
-                   change voice or model...), run without the AI when possible
+  app_control.py   the app tools the AI uses to drive the app (find and open a
+                   note, change voice or model, conversations...)
   stt.py           local speech-to-text (Whisper)
   tts.py           natural voices (edge-tts)
   notion_graph.py  the Brain: reads Notion (pages, mentions, relations) into
                    a cached graph, synced in the background
   skills/          skills Claude can use
     __init__.py    the registry (@skill)
+    app.py         the app tools, for every brain (see docs/VOICE_CONTROL.md)
     clock.py       example: current date and time
     mcp_server.py  serves the skills to Claude Code over MCP
 web/               the interface (index.html, style.css, app.js)

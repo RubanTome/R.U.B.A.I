@@ -238,13 +238,15 @@ through database relations.
   tokens. Until you connect it, a sample brain is shown.
 - Setup (two minutes) and how syncing works: [docs/BRAIN.md](docs/BRAIN.md).
 
-## Driving the app by voice
+## The AI drives the app
 
-Say "va dans le brain et trouve la page Labo 7 DNS", "passe sur Haiku", "mets
-une voix d'homme", "nouvelle conversation" or "synchronise le brain": R.U.B.A.I
-does it. Most commands are understood without any AI call (0 token); the token
-meter in the bottom-left corner of every page shows what each answer costs.
-Full list and how it works: [docs/VOICE_CONTROL.md](docs/VOICE_CONTROL.md).
+R.U.B.A.I is an agent: say "va chercher dans le brain le labo 7 DNS", "passe
+sur Haiku", "mets une voix d'homme" or "range cette conversation dans le
+dossier École", and the AI understands, uses the app's tools step by step
+(search your notes, pick the right one, open it...) and tells you what it did.
+Deleting waits for your "yes". The token meter in the bottom-left corner of
+every page shows what each answer costs. How it works and the list of tools:
+[docs/VOICE_CONTROL.md](docs/VOICE_CONTROL.md).
 
 ## Usage
 

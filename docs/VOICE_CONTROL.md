@@ -1,83 +1,70 @@
-# Driving the app by voice
+# The AI drives the app
 
-You can control the whole app by talking to it, on the Voice page and on the
-Brain page (hold **Space** or click **Talk**). Typing the same sentence in the
-text field works too.
+R.U.B.A.I is an agent harness, in the spirit of Hermes Agent: the AI does not
+only answer, it **acts** in the app with tools, in a loop, until the job is
+done. "Va chercher dans le brain le labo 7 DNS" is not matched against
+keywords: the AI understands the request, searches your notes, reads the
+candidates, picks the right one and opens it, then tells you in a few words.
 
-| Say (French or English)                                   | What happens                                   |
-|-----------------------------------------------------------|------------------------------------------------|
-| "Va dans le brain et trouve la page Labo 7 DNS"           | opens the Brain and flies to that note         |
-| "Où est la note cours de réseau ?"                         | same                                           |
-| "Synchronise le brain" / "Sync Notion"                    | reads your Notion pages again                  |
-| "Va dans le brain" / "Retourne à l'accueil"               | switches section                               |
-| "Ouvre les réglages" / "Ferme les réglages"               | opens or closes a panel (settings, conversations, exchanges) |
-| "Mets une voix d'homme" / "Prends la voix de Henri" / "Change de voix" | changes the voice                 |
-| "Passe sur Haiku" / "Reprends le modèle par défaut"       | changes the model                              |
-| "Utilise Ollama" / "Passe sur Claude Code"                | changes the brain (provider)                   |
-| "Nouvelle conversation" / "Ouvre la conversation sur les vacances" | conversations                         |
-| "Sauvegarde cette conversation" / "Efface la conversation" / "Mode privé" | saving, clearing, off the record |
-| "Renomme la conversation en Voyage" / "Range-la dans le dossier École" / "Crée un dossier Projets" | organise conversations |
-| "Supprime cette conversation" | asks "are you sure?" and waits for "oui" |
-| "Utilise Whisper" / "Reconnaissance du navigateur" | speech recognition mode |
-| "Arrête de lire les réponses" / "Lis les réponses à voix haute" | reading answers aloud |
-| "Cache les noms" / "Arrête la rotation" / "Affiche le halo" / "Montre tout le cerveau" / "Ferme la note" | Brain view tools |
-| "Zoome sur le lobe Réseaux" / "Ouvre-la dans Notion" | Brain lobes, open the selected note in Notion |
+```
+you ──► AI ──► app_find_notes("labo 7 dns") ──► "l7 | Labo 7 - DNS (in Réseaux) ..."
+         │◄────────────────────────────────────────────┘
+         ├──► app_open_note("l7") ──► the Brain opens and zooms on the note
+         └──► "Voilà, le labo 7 DNS est ouvert."
+```
 
-## Why it costs (almost) no tokens
+## The pieces
 
-Commands are handled in three layers, cheapest first (`rubai/app_control.py`):
+| Concept | Where |
+|---|---|
+| **Agent loop**: the model calls tools, reads the results, calls again, then answers | every brain (`brain.py`, `openai_compat.py`, Claude Code) |
+| **Tool registry**: one list of tools for every brain | `rubai/skills/` (`@skill`) |
+| **App tools**: what the AI can do in the app | `rubai/skills/app.py` (definitions) and `rubai/app_control.py` (the work) |
+| **Screen context**: one line saying what you are looking at | sent by the page with each question (`[App screen] page=brain; note=...`) |
+| **Permission gate**: changes to your data wait for your "yes" | `rubai/permissions.py` (deleting a conversation, sending a mail...) |
+| **UI commands**: what the browser must do after the tools ran | returned with the answer, run by `web/app.js` and `web/brain-voice.js` |
 
-1. **Local intent router.** Simple French/English patterns recognise a
-   command and run it at once: no AI call, **0 token**, instant answer. The
-   token meter in the bottom-left corner shows `0 · local`.
-2. **A short hint for the AI.** When a sentence mentions the app (brain,
-   voice, model, conversation...) but no pattern matched, about 100 tokens
-   listing the actions are added to the question. The AI answers with one
-   plain line, such as `ACT find lab 7 dns`, and the app runs it. No tool
-   definitions and no extra round trip, so it works with every brain,
-   including small local models (Ollama) without tool support. Other
-   questions do not get the hint.
-3. **The actions never need the AI either.** Finding a note searches the
-   local copy of your Notion notes (`~/.rubai/notion_brain.json`).
+## The app tools
 
-## Finding a note, even when the sentence is badly heard
+| Tool | What it does |
+|---|---|
+| `app_find_notes(query)` | searches your Notion notes locally (titles, parent pages, first lines; tolerant to mishearings), returns `id \| title (in parent)` |
+| `app_open_note(id)` | opens the Brain on that note and zooms on it |
+| `app_go(to)` | Voice or Brain page, settings / conversations / exchanges panel |
+| `app_brain(action, lobe)` | labels, glow, spin, whole brain, close the note, a lobe, open in Notion, sync Notion |
+| `app_settings(setting, value)` | voice, model, provider, speech recognition, reading aloud; an empty value lists the choices |
+| `app_conversations(action, value)` | list, new, open, save, off the record, clear, rename, move to a folder, new folder |
+| `app_delete_conversation(title)` | deletes a conversation, only after your "yes" |
 
-- Only the subject is kept: "va chercher dans brain le labo 7 D N S" becomes
-  `labo 7 dns` (command words dropped, spelled letters joined, spoken
-  numbers and common mishearings like "set" for "sept" turned into digits).
-- Every note gets a score: a word in its title counts 1, a near match 0.6, a
-  word only in its parent pages or first lines 0.5.
-- **A clear winner** opens at once (0 token).
-- **Several candidates** (two "Labo 7" pages, or a badly heard name): the AI
-  gets only the sentence and up to 10 short titles, and answers
-  `ACT pick <n>`. That is a few hundred tokens, once. Without an AI, R.U.B.A.I
-  lights up the candidates and asks aloud "Labo 7 DNS or Labo 7 notes?"; you
-  answer "le deuxième", "le dernier" or "celui avec DNS" (0 token).
+With Claude Code, the tools are served over MCP; the MCP server runs in its
+own process and forwards each call to the R.U.B.A.I server
+(`POST /api/app-tool`). The Claude API, Ollama and OpenAI-compatible models
+call the same tools directly (function calling).
 
-Deleting a conversation also asks first, and waits for a spoken "oui".
+## Keeping it cheap
 
-Before this, such a sentence went to Claude (a full call with its context,
-several thousand tokens with Claude Code) and Claude answered that it had no
-tool for it. Now the same sentence costs 0 token.
+- Tool descriptions are one short line, results are a few lines of text.
+- The seven app tools weigh about 600 tokens and the app paragraph of the
+  system prompt about 110. They are the same at every question, so the
+  model's prompt cache serves them (cache reads cost a fraction of new
+  tokens). With Claude Code they are loaded directly (`alwaysLoad`), so the
+  AI does not spend a ToolSearch step before acting.
+- The screen line is about 20 tokens.
+- Searching the Brain reads the local copy of your notes
+  (`~/.rubai/notion_brain.json`): no Notion call, no token.
+- The tool results never carry whole notes, only ids and titles.
 
-Nothing here writes outside the app. Anything that would (sending a mail,
-editing Notion) stays with the AI and still waits for your "yes".
+A typical "find and open a note" takes three model steps (search, open,
+answer). The token meter in the bottom-left corner of every page shows the
+answer (live) and the conversation total.
 
-## The token meter
+## Adding a tool
 
-A discreet line in the bottom-left corner of every page shows the tokens of
-the answer being written (live, in light blue), then of the whole
-conversation. `0 · local` means R.U.B.A.I did it on its own.
-
-## Adding a command
-
-1. Add the action to `AppControl.actions` and its short spoken replies to
-   `TEXTS` (French and English).
-2. Add a pattern in `route()`, and the action to `HINT` (keep it short).
-3. If the browser must do something, return a UI command (`{"do": ...}`) and
-   handle it in `web/app.js` (`uiHandlers`) or `web/brain-voice.js`. A command
-   a page doesn't know is passed to the page that does (`web/common.js`).
+1. Do the work in a method of `AppControl` (`rubai/app_control.py`): return
+   a short text for the AI, and `self._push(do=...)` if the browser must do
+   something.
+2. Declare it in `rubai/skills/app.py` with a one-line description.
+   `confirm=True` if it changes your data.
+3. Handle its UI command in `web/app.js` (`uiHandlers`) or
+   `web/brain-voice.js`.
 4. Add a test in `tests/test_app_control.py`.
-
-You can also run an action directly: `POST /api/command` with
-`{"action": "find", "argument": "labo 7"}`.
