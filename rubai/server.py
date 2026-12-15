@@ -25,7 +25,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -110,6 +110,19 @@ class ProviderRequest(BaseModel):
     provider: str = Field(..., max_length=40)
 
 
+class ModelRequest(BaseModel):
+    # "" = the provider's default model.
+    model: str = Field("", max_length=200)
+
+
+class ContextRequest(BaseModel):
+    num_ctx: int = Field(..., ge=2048, le=131072)
+
+
+class PullRequest(BaseModel):
+    model: str = Field(..., pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
+
+
 class TranscribeResponse(BaseModel):
     text: str
     # True when a partial request was skipped because Whisper was busy.
@@ -175,6 +188,7 @@ def create_app(
             "providers": providers.provider_infos(brain),
             "model": brain.model_label,
             "models": brain_models(brain),
+            "selected_model": selected_model(brain),
             "ready": ready,
             "setup_hint": hint,
             "language": settings.language,
@@ -233,7 +247,8 @@ def create_app(
             except NotFound as e:
                 raise BrainError(str(e)) from e
             kwargs = {"on_event": on_event} if on_event else {}
-            reply = brain.ask(text, model=req.model or None, **kwargs)
+            model = req.model or selected_model(brain) or None
+            reply = brain.ask(text, model=model, **kwargs)
             # (The AI may just have deleted this conversation, as asked.)
             if key != EPHEMERAL and any(c["id"] == key for c in store.conversations()):
                 store.add_message(key, "user", req.text.strip())
@@ -401,6 +416,66 @@ def create_app(
         switch_provider(req.provider)
         return health()
 
+    @app.post("/api/model")
+    def set_model(req: ModelRequest) -> dict:
+        """Pick the default model of the current brain (kept per provider)."""
+        brain = app.state.brain
+        if req.model and not model_allowed(brain, req.model):
+            raise HTTPException(status_code=400, detail=f"Unknown model {req.model!r}.")
+        providers.save_model(getattr(brain, "provider", brain.backend), req.model)
+        return health()
+
+    # ------------------------------------------------ Agent page: the brain
+    def ollama_brain() -> Any:
+        brain = app.state.brain
+        if getattr(brain, "provider", None) == "ollama":
+            return brain
+        if not hasattr(app.state, "ollama_probe"):
+            app.state.ollama_probe = providers.create_provider("ollama")
+        return app.state.ollama_probe
+
+    @app.get("/api/agent/brain")
+    def agent_brain() -> dict:
+        """Everything the Agent page shows about the brains and their models."""
+        from .ollama import CONTEXT_CHOICES, RECOMMENDED_MODELS
+
+        ollama = ollama_brain()
+        return {
+            **health(),
+            "ollama": {
+                "url": ollama.root,
+                "ready": ollama.status()[0],
+                "hint": ollama.status()[1],
+                "models": ollama.model_details(),
+                "recommended": RECOMMENDED_MODELS,
+                "num_ctx": ollama.num_ctx,
+                "context_choices": CONTEXT_CHOICES,
+            },
+        }
+
+    @app.post("/api/ollama/context")
+    def ollama_context(req: ContextRequest, request: Request) -> dict:
+        local_only(request)
+        providers.save_preference("ollama_num_ctx", req.num_ctx)
+        ollama_brain().num_ctx = req.num_ctx
+        return {"num_ctx": req.num_ctx}
+
+    @app.post("/api/ollama/pull")
+    def ollama_pull(req: PullRequest, request: Request) -> StreamingResponse:
+        """Download an Ollama model, streaming the progress as events."""
+        local_only(request)
+        ollama = ollama_brain()
+
+        def events():
+            for event in ollama.pull(req.model):
+                yield f"data: {json.dumps(event)}\n\n"
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache"},
+        )
+
     @app.post("/api/app-tool")
     def app_tool(req: AppToolRequest) -> dict:
         """Run one app tool for Claude Code's MCP process (see skills/app.py)."""
@@ -440,6 +515,34 @@ def brain_models(brain: Any) -> list[dict[str, str]]:
     if hasattr(brain, "models"):
         return brain.models()
     return model_list(MODEL_CHOICES)
+
+
+def selected_model(brain: Any) -> str:
+    """The model picked in the app for this brain, if it still exists."""
+    model = providers.saved_model(getattr(brain, "provider", brain.backend))
+    try:
+        return model if model and model_allowed(brain, model) else ""
+    except Exception:  # noqa: BLE001 - a model server that is down
+        return ""
+
+
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1", "testserver"}
+
+
+def local_only(request: Request) -> None:
+    """Refuse requests that do not come from the app on this computer.
+
+    Used where a request could start a program or reach a secret (plugins,
+    model downloads). A web page on another site can't call these: its
+    Origin differs, and a DNS-rebinding trick shows up in the Host header.
+    """
+    raw = (request.headers.get("host") or "").lower()
+    host = raw[: raw.find("]") + 1] if raw.startswith("[") else raw.split(":")[0]
+    if host not in LOCAL_HOSTS | {settings.host.lower()} - {"0.0.0.0"}:
+        raise HTTPException(status_code=403, detail="Only from this computer.")
+    origin = request.headers.get("origin")
+    if origin and origin.split("://", 1)[-1] != request.headers.get("host"):
+        raise HTTPException(status_code=403, detail="Only from the R.U.B.A.I app.")
 
 
 def model_allowed(brain: Any, model: str) -> bool:
