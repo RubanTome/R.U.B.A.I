@@ -339,14 +339,15 @@ class AppControl:
     # -------------------------------------------------------- pages
     def go(self, to: str) -> str:
         to = to.strip().lower()
-        if to in ("voice", "brain"):
-            self._push(do="navigate", to="/" if to == "voice" else "/brain")
+        pages = {"voice": "/", "brain": "/brain", "agent": "/agent"}
+        if to in pages:
+            self._push(do="navigate", to=pages[to])
             return f"Showing the {to} page."
         panels = {"settings": "settings", "conversations": "library",
                   "exchanges": "transcript", "close": None}  # fmt: skip
         if to not in panels:
             return (
-                "Use one of: voice, brain, settings, conversations, exchanges, close."
+                "Use one of: voice, brain, agent, settings, conversations, exchanges, close."
             )
         self._push(do="panel", name=panels[to])
         return "Done."
