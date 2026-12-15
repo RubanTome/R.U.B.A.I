@@ -1,0 +1,104 @@
+/* Liquid glass: the material shared by every page of R.U.B.A.I.
+
+   Inspired by Apple's Liquid Glass: controls are thin, rounded slabs of
+   glass floating above the content. Each slab blurs and brightens what is
+   behind it, catches light on its top edge (specular rim) and casts a soft
+   shadow. The tint stays in the emblem's electric blue so the app keeps its
+   J.A.R.V.I.S mood: a calm instrument made of light.
+
+   Load this file before the page's own stylesheet. */
+
+:root {
+  /* Glass tints: white light over the night blue, never opaque. */
+  --glass-fill: linear-gradient(160deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.04) 46%, rgba(160, 210, 255, 0.06) 100%);
+  --glass-fill-strong: linear-gradient(160deg, rgba(24, 44, 92, 0.62) 0%, rgba(10, 20, 46, 0.58) 55%, rgba(16, 34, 76, 0.62) 100%);
+  --glass-fill-accent: linear-gradient(160deg, rgba(120, 205, 255, 0.42) 0%, rgba(47, 168, 255, 0.26) 55%, rgba(40, 120, 255, 0.32) 100%);
+  --glass-hover: rgba(255, 255, 255, 0.08);
+  --glass-line: rgba(255, 255, 255, 0.14);
+  --glass-line-soft: rgba(255, 255, 255, 0.08);
+  --glass-blur: blur(22px) saturate(170%) brightness(1.08);
+  --glass-blur-strong: blur(36px) saturate(180%) brightness(1.05);
+
+  /* Light catching the glass: a bright top rim, a faint bottom rim. */
+  --glass-rim:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+    inset 0 18px 32px -24px rgba(255, 255, 255, 0.22);
+  --glass-shadow: 0 10px 30px -10px rgba(0, 4, 20, 0.55), 0 2px 6px rgba(0, 4, 20, 0.25);
+  --glass-shadow-lift: 0 30px 80px -20px rgba(0, 4, 20, 0.7), 0 4px 14px rgba(0, 4, 20, 0.35);
+
+  --radius-capsule: 999px;
+  --radius-card: 28px;
+  --radius-field: 14px;
+
+  --spring: cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+
+[hidden] { display: none !important; }
+
+/* Dark native menus of the <select> fields, so options stay readable. */
+option { background: #0c1a3a; color: #e2efff; }
+
+/* Thin, quiet scrollbars inside glass. */
+* { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
+
+/* ------------------------------------------------------------ ambient
+   Slow drifting light behind the glass, so the glass has something to
+   bend. Pure decoration: never catches the pointer. */
+.ambient {
+  position: fixed; inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ambient span {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(70px);
+  opacity: 0.55;
+  will-change: transform;
+}
+.ambient .a1 {
+  width: 46vmax; height: 46vmax; left: -12vmax; top: -16vmax;
+  background: radial-gradient(circle, rgba(47, 168, 255, 0.55), transparent 65%);
+  animation: drift-a 38s ease-in-out infinite alternate;
+}
+.ambient .a2 {
+  width: 40vmax; height: 40vmax; right: -14vmax; bottom: -18vmax;
+  background: radial-gradient(circle, rgba(110, 92, 255, 0.5), transparent 65%);
+  animation: drift-b 44s ease-in-out infinite alternate;
+}
+.ambient .a3 {
+  width: 30vmax; height: 30vmax; right: 8vmax; top: -10vmax;
+  background: radial-gradient(circle, rgba(54, 224, 255, 0.32), transparent 65%);
+  animation: drift-c 52s ease-in-out infinite alternate;
+}
+/* A faint holographic grid, fading out from the centre: the HUD. */
+.ambient .grid {
+  inset: 0; width: auto; height: auto;
+  border-radius: 0; filter: none; opacity: 1;
+  background-image:
+    linear-gradient(rgba(159, 225, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(159, 225, 255, 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+  background-position: center;
+  -webkit-mask-image: radial-gradient(ellipse 60% 55% at 50% 45%, #000 0%, transparent 75%);
+          mask-image: radial-gradient(ellipse 60% 55% at 50% 45%, #000 0%, transparent 75%);
+}
+
+@keyframes drift-a { to { transform: translate(14vmax, 10vmax) scale(1.1); } }
+@keyframes drift-b { to { transform: translate(-12vmax, -8vmax) scale(1.15); } }
+@keyframes drift-c { to { transform: translate(-18vmax, 14vmax) scale(0.9); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient span { animation: none !important; }
+}
+
+/* Browsers without backdrop blur get a darker, readable fill instead. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-fill: linear-gradient(160deg, rgba(24, 42, 82, 0.96), rgba(12, 24, 52, 0.96));
+    --glass-fill-strong: linear-gradient(160deg, rgba(20, 36, 74, 0.98), rgba(10, 20, 46, 0.98));
+  }
+}

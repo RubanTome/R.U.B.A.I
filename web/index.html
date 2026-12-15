@@ -6,10 +6,14 @@
   <meta name="color-scheme" content="dark">
   <title>R.U.B.A.I</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/glass.css">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/common.css">
 </head>
 <body>
+  <!-- Drifting light behind the glass (decoration only) -->
+  <div class="ambient" aria-hidden="true"><span class="grid"></span><span class="a1"></span><span class="a2"></span><span class="a3"></span></div>
+
   <!-- Top bar: conversations on the left, current mode in the middle, settings on the right -->
   <header class="bar">
     <div class="bar-side">
@@ -46,6 +50,7 @@
   <main class="stage">
     <!-- R.U.B.A.I itself: the emblem reacts when you talk and when it answers -->
     <button id="core" class="entity" data-state="idle" aria-label="Talk to R.U.B.A.I">
+      <span class="hud" aria-hidden="true"></span>
       <svg viewBox="0 0 200 200" aria-hidden="true">
         <defs>
           <linearGradient id="e-r" x1="0.15" y1="0" x2="0.85" y2="1">
