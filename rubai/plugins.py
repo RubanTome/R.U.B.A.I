@@ -52,6 +52,13 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,23}$")
 SECRET_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 SECRETISH_RE = re.compile(r"(key|token|secret|password|passwd|auth)", re.IGNORECASE)
 
+# Network settings a local server may need to go online behind a proxy:
+# passed on as they are (they are not R.U.B.A.I's secrets).
+PASSTHROUGH_ENV = (
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy",
+    "no_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE",
+)  # fmt: skip
+
 # Ready-made plugins offered in the Agent page. Each runs a well-known MCP
 # server; you only give it its secret.
 PRESETS: list[dict[str, Any]] = [
@@ -530,7 +537,7 @@ class PluginManager:
         return value
 
     def _secret_env(self, p: dict[str, Any]) -> dict[str, str]:
-        env = {}
+        env = {k: self._environ[k] for k in PASSTHROUGH_ENV if self._environ.get(k)}
         for name in p.get("secrets") or []:
             value = self._secret_value(p, name)
             if value is not None:
