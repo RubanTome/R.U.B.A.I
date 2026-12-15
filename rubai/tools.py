@@ -14,6 +14,11 @@ from typing import Any
 from . import permissions, skills
 
 
+def openai_tool_definitions() -> list[dict[str, Any]]:
+    """Every tool a model may call, in the OpenAI format."""
+    return skills.openai_tool_definitions()
+
+
 def run_tool(name: str, arguments: Any, workdir: Path) -> tuple[str, bool]:
     """Run one tool call. Returns (text for the model, is_error)."""
     skill = skills.get_skill(name)

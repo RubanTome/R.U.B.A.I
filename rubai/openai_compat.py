@@ -22,7 +22,7 @@ from typing import Any
 
 import httpx
 
-from . import permissions, skills, tools
+from . import permissions, tools
 from .brain import SYSTEM_PROMPT, BrainError, model_list
 from .config import settings
 from .usage import Usage
@@ -195,12 +195,12 @@ class OpenAICompatBrain:
         body: dict[str, Any] = {
             "model": model,
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT + TOOLS_PROMPT},
+                {"role": "system", "content": self._system_prompt()},
                 *self.history,
             ],
             "stream": False,
         }
-        tool_list = skills.openai_tool_definitions() if self._tools_ok else []
+        tool_list = self._tool_list() if self._tools_ok else []
         if tool_list:
             body["tools"] = tool_list
         response = self._post("/chat/completions", body)
@@ -218,6 +218,13 @@ class OpenAICompatBrain:
             return response.json()
         except ValueError as e:
             raise BrainError(f"{self.label} sent an unreadable answer.") from e
+
+    def _system_prompt(self) -> str:
+        return SYSTEM_PROMPT + TOOLS_PROMPT
+
+    def _tool_list(self) -> list[dict[str, Any]]:
+        """R.U.B.A.I skills and the tools of the connected plugins."""
+        return tools.openai_tool_definitions()
 
     def _post(self, path: str, body: dict[str, Any]) -> httpx.Response:
         try:

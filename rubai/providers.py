@@ -51,18 +51,9 @@ def _anthropic() -> Any:
 
 
 def _ollama() -> Any:
-    from .openai_compat import OpenAICompatBrain
+    from .ollama import OllamaBrain
 
-    return OpenAICompatBrain(
-        provider="ollama",
-        label="Ollama",
-        base_url=settings.ollama_url,
-        model=settings.ollama_model,
-        setup_hint=(
-            "No Ollama model installed yet. Install Ollama from https://ollama.com, "
-            "then run `ollama pull qwen3` once."
-        ),
-    )
+    return OllamaBrain(num_ctx=load_preferences().get("ollama_num_ctx") or None)
 
 
 def _openai() -> Any:
