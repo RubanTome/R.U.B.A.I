@@ -144,6 +144,15 @@ class OllamaBrain(OpenAICompatBrain):
             )
         return details
 
+    def _default_model(self) -> str:
+        """The first installed model that can use tools (else the first one)."""
+        names = self._available_models()
+        digests = {str(t["name"]): str(t.get("digest") or "") for t in self._tags}
+        for name in names:
+            if "tools" in self.capabilities(name, digests.get(name, "")):
+                return name
+        return names[0] if names else ""
+
     def capabilities(self, model: str, digest: str = "") -> list[str]:
         """What a model can do ("completion", "tools", "thinking", "vision")."""
         cached = self._show.get(model)
