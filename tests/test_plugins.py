@@ -17,15 +17,20 @@ def fake_notion(seen_env):
         seen_env.update(env)
         server = MCPServer(name="notes")
 
-        @server.tool()
+        @server.tool(name="API-post-search")
         def search_pages(query: str) -> str:
             """Search the user's pages."""
             return f"Found: {query} (Labo 7)"
 
-        @server.tool()
+        @server.tool(name="API-post-page")
         def create_page(title: str) -> str:
             """Create a page."""
             return f"Created {title}"
+
+        @server.tool(name="API-delete-a-block")
+        def delete_block(block_id: str) -> str:
+            """Delete a block."""
+            return "Deleted"
 
         return server
 
@@ -64,31 +69,59 @@ def test_preset_plugin_connects_and_hides_its_secret(manager, tmp_path):
     # Nothing secret in the plugin list on disk either.
     assert "ntn_secret123" not in (tmp_path / "plugins.json").read_text()
     names = [t["function"]["name"] for t in tools.openai_tool_definitions()]
-    assert "notion__search_pages" in names
+    assert "notion__API-post-search" in names
 
 
 def test_reading_runs_at_once_writing_waits_for_yes(manager, tmp_path):
     manager.add({"preset": "notion"}, {"NOTION_TOKEN": "x"})
     wait_ready(manager, "notion")
-    text, error = tools.run_tool("notion__search_pages", {"query": "labo"}, tmp_path)
+    text, error = tools.run_tool("notion__API-post-search", {"query": "labo"}, tmp_path)
     assert (text, error) == ("Found: labo (Labo 7)", False)
 
-    text, error = tools.run_tool("notion__create_page", {"title": "Idea"}, tmp_path)
+    text, error = tools.run_tool("notion__API-post-page", {"title": "Idea"}, tmp_path)
     assert error and "confirmation" in text
 
     permissions.start_turn("oui", tmp_path)
-    text, error = tools.run_tool("notion__create_page", {"title": "Idea"}, tmp_path)
+    text, error = tools.run_tool("notion__API-post-page", {"title": "Idea"}, tmp_path)
     assert (text, error) == ("Created Idea", False)
     permissions.end_turn(tmp_path)
+
+
+def test_preset_starts_with_its_main_tools_only(manager):
+    manager.add({"preset": "notion"}, {"NOTION_TOKEN": "x"})
+    wait_ready(manager, "notion")
+    names = {t.name for t in manager.tools()}
+    assert names == {"API-post-search", "API-post-page"}
+    tools_shown = manager.describe()["plugins"][0]["tools"]
+    assert {t["name"]: t["enabled"] for t in tools_shown}["API-delete-a-block"] is False
+    # Turned on by the user, it stays on after a restart.
+    manager.update("notion", {"disabled_tools": []})
+    manager.connect("notion", wait=5)
+    assert len(manager.tools()) == 3
+
+
+def test_schemas_keep_only_the_definitions_they_use():
+    schema = {
+        "$defs": {
+            "a": {"type": "string"},
+            "b": {"$ref": "#/$defs/c"},
+            "c": {"type": "number"},
+            "unused": {"type": "object"},
+        },
+        "type": "object",
+        "properties": {"x": {"$ref": "#/$defs/a"}, "y": {"$ref": "#/$defs/b"}},
+    }
+    assert set(plugins.compact_schema(schema)["$defs"]) == {"a", "b", "c"}
+    assert "$defs" not in plugins.compact_schema({"$defs": {"u": {}}, "type": "object"})
 
 
 def test_a_tool_can_be_turned_off_or_trusted(manager, tmp_path):
     manager.add({"preset": "notion"}, {"NOTION_TOKEN": "x"})
     wait_ready(manager, "notion")
-    manager.update("notion", {"disabled_tools": ["search_pages"]})
-    assert manager.find("notion__search_pages") is None
-    manager.update("notion", {"free_tools": ["create_page"]})
-    text, error = tools.run_tool("notion__create_page", {"title": "A"}, tmp_path)
+    manager.update("notion", {"disabled_tools": ["API-post-search"]})
+    assert manager.find("notion__API-post-search") is None
+    manager.update("notion", {"free_tools": ["API-post-page"]})
+    text, error = tools.run_tool("notion__API-post-page", {"title": "A"}, tmp_path)
     assert not error
 
 

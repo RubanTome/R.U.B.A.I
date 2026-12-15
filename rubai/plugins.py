@@ -86,6 +86,16 @@ PRESETS: list[dict[str, Any]] = [
             }
         ],
         "docs": "https://github.com/makenotion/notion-mcp-server",
+        # Given to the model at first; the others can be turned on in the
+        # Agent page. All 24 tools cost ~5,700 tokens per question.
+        "starter_tools": [
+            "API-post-search",
+            "API-retrieve-page-markdown",
+            "API-retrieve-a-page",
+            "API-query-data-source",
+            "API-post-page",
+            "API-create-a-comment",
+        ],
     },
     {
         "id": "gmail",
@@ -104,6 +114,13 @@ PRESETS: list[dict[str, Any]] = [
         ),
         "warning": "Community server, no longer maintained by its author.",
         "docs": "https://github.com/GongRzhe/Gmail-MCP-Server",
+        "starter_tools": [
+            "search_emails",
+            "read_email",
+            "draft_email",
+            "send_email",
+            "list_email_labels",
+        ],
     },
     {
         "id": "onenote",
@@ -280,6 +297,7 @@ class PluginManager:
                     "writes": t.writes,
                     "asks": t.writes and t.name not in free,
                     "enabled": t.name not in disabled,
+                    "tokens": len(json.dumps(t.to_openai())) // 4,
                 }
                 for t in conn.tools
             ],
@@ -450,6 +468,7 @@ class PluginManager:
                 conn.tools = await asyncio.wait_for(
                     _list_tools(client, p), CONNECT_TIMEOUT
                 )
+                self._apply_starter_tools(p, conn.tools)
                 conn.status, conn.error = "ready", ""
                 conn.ready.set()
                 while (job := await conn.queue.get()) is not None:
@@ -477,6 +496,16 @@ class PluginManager:
                 job = conn.queue.get_nowait()
                 if job:
                     _resolve(job[2], ("Error: the plugin stopped.", True))
+
+    def _apply_starter_tools(self, p: dict[str, Any], tools: list[PluginTool]) -> None:
+        """The first time a preset connects, give the model only its main tools."""
+        starter = (_preset(p.get("preset")) or {}).get("starter_tools")
+        if not p.get("starter") or not starter or not tools:
+            return
+        with self._lock:
+            p["disabled_tools"] = sorted(t.name for t in tools if t.name not in starter)
+            p["starter"] = False
+            self._save()
 
     def _ensure_loop(self) -> asyncio.AbstractEventLoop:
         with self._lock:
@@ -601,6 +630,7 @@ class PluginManager:
         ):
             raise PluginError("Secret names look like NOTION_TOKEN.")
         base["enabled"] = bool(spec.get("enabled", True))
+        base["starter"] = bool(preset)
         base["disabled_tools"] = []
         base["free_tools"] = []
         return base
@@ -619,9 +649,15 @@ async def _list_tools(client: Any, p: dict[str, Any]) -> list[PluginTool]:
     for t in tools:
         qualified = _qualified(p["id"], t.name, seen)
         description = (t.description or t.title or t.name).strip()
+        # Boilerplate some servers append (Notion's list of HTTP errors).
+        description = re.split(r"\n\s*Error Responses?:", description)[0].strip()
+        # "Notion | Search by title" -> "Search by title"
+        description = re.sub(r"^[\w .-]{1,30} \| ", "", description) or t.name
         if len(description) > MAX_DESCRIPTION_CHARS:
             description = description[: MAX_DESCRIPTION_CHARS - 3].rstrip() + "..."
-        schema = t.input_schema if isinstance(t.input_schema, dict) else {}
+        schema = compact_schema(
+            t.input_schema if isinstance(t.input_schema, dict) else {}
+        )
         out.append(
             PluginTool(
                 plugin=p["id"],
@@ -666,6 +702,37 @@ def guess_writes(name: str, annotations: Any = None) -> bool:
     if getattr(annotations, "read_only_hint", None) is True and not writes:
         return False
     return not permissions.is_read_only(name)
+
+
+def compact_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Keep only the shared definitions ($defs) this tool really uses.
+
+    Some servers (Notion's) copy every definition of their API into each
+    tool: ~700 tokens per tool for nothing, which a small model can't afford.
+    """
+    for key in ("$defs", "definitions"):
+        defs = schema.get(key)
+        if not isinstance(defs, dict):
+            continue
+        rest = {k: v for k, v in schema.items() if k != key}
+        used: set[str] = set()
+        todo = _refs(rest, key)
+        while todo:
+            name = todo.pop()
+            if name in used or name not in defs:
+                continue
+            used.add(name)
+            todo |= _refs(defs[name], key)
+        schema = rest
+        if used:
+            schema = {key: {k: defs[k] for k in defs if k in used}, **rest}
+    return schema
+
+
+def _refs(node: Any, key: str) -> set[str]:
+    """Names of the definitions a part of a schema points to."""
+    text = json.dumps(node)
+    return set(re.findall(rf'"#/{re.escape(key)}/([^"/]+)"', text))
 
 
 def _qualified(plugin_id: str, name: str, seen: set[str]) -> str:
