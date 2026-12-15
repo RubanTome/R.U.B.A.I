@@ -4,6 +4,8 @@ fastapi>=0.115
 uvicorn[standard]>=0.30
 python-dotenv>=1.0
 mcp>=2.3
+# Plugin secrets go to the system vault (Windows Credential Manager, Keychain...)
+keyring>=25
 faster-whisper>=1.2
 # faster-whisper 1.2.1 breaks with PyAV 19 (av.open(metadata_errors=...) was removed)
 av>=11,<19
