@@ -124,8 +124,13 @@ that thinks. Choose it in the app (the choice is remembered in
 |---|---|---|---|
 | `claude-code` (default) | Runs `claude -p` (Claude Code) on your computer, with your claude.ai connectors | Included in your Claude plan, within its usage limits | Claude Code installed and signed in |
 | `anthropic` | Calls the Claude API | Billed per request | `ANTHROPIC_API_KEY` ([console.anthropic.com](https://console.anthropic.com/settings/keys)) |
-| `ollama` | An open model running on your computer with [Ollama](https://ollama.com) | Free, works offline | Install Ollama, then `ollama pull qwen3` (any model with tool support) |
+| `ollama` | An open model running on your computer with [Ollama](https://ollama.com) | Free, works offline | Install Ollama, then download a model from the **Agent** page (or `ollama pull ministral-3:3b`) |
 | `openai` | Any OpenAI-compatible server: OpenRouter, LM Studio, llama.cpp, vLLM, OpenAI... | Depends on the server | `RUBAI_OPENAI_URL` (+ `RUBAI_OPENAI_API_KEY` online) |
+
+The **Agent** page (`/agent`) shows every brain and its models side by side:
+Ollama models with their size and what they can do (tools, thinking, vision),
+downloads with a progress bar, and the context window given to local models.
+The model you pick is remembered for each brain.
 
 Good to know:
 
@@ -134,7 +139,10 @@ Good to know:
   the models installed in Ollama (`ollama list`), or the ones you list in
   `RUBAI_OPENAI_MODEL` (comma-separated, for OpenRouter's long list).
 - The apps connected to your Claude account (Notion, Gmail...) only work with
-  `claude-code`. The other brains get R.U.B.A.I's own skills.
+  `claude-code`. The other brains get R.U.B.A.I's own skills, plus the
+  **plugins** (MCP servers) you connect in the Agent page: Notion, Gmail,
+  OneNote, the servers you added to Claude Code, or any MCP server. See
+  [docs/LOCAL_AGENT.md](docs/LOCAL_AGENT.md).
 - A small local model is fast but less clever than Claude, and some can't use
   tools: R.U.B.A.I then simply talks with them without tools.
 - `RUBAI_BACKEND` (`subscription` / `api`) still works as the older name of
