@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Agent · R.U.B.A.I</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/glass.css">
+  <link rel="stylesheet" href="/static/agent.css">
+  <link rel="stylesheet" href="/static/common.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"><span class="grid"></span><span class="a1"></span><span class="a2"></span><span class="a3"></span></div>
+
+  <header class="bar">
+    <div class="bar-side">
+      <a class="brand" href="/" aria-label="R.U.B.A.I home">
+        <img src="/static/logo.svg" alt="" width="28" height="28">
+        <span class="wordmark">R.U.B.A.I</span>
+      </a>
+      <nav class="sections" aria-label="Sections">
+        <a href="/">Voice</a>
+        <a href="/brain">Brain</a>
+        <a href="/agent" aria-current="page">Agent</a>
+      </nav>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" role="alert" hidden></div>
+
+  <main class="agent">
+    <!-- The core: who thinks, and what it can reach -->
+    <section class="core" aria-label="Agent status">
+      <div class="reactor" aria-hidden="true">
+        <svg viewBox="0 0 200 200">
+          <circle class="r-track" cx="100" cy="100" r="88"/>
+          <circle class="r-arc r-arc1" cx="100" cy="100" r="88"/>
+          <circle class="r-arc r-arc2" cx="100" cy="100" r="74"/>
+          <circle class="r-ticks" cx="100" cy="100" r="62"/>
+          <circle class="r-arc r-arc3" cx="100" cy="100" r="52"/>
+        </svg>
+        <img src="/static/logo.svg" alt="" class="reactor-logo">
+      </div>
+      <div class="core-text">
+        <p class="eyebrow">Agent core</p>
+        <h1 id="core-brain">…</h1>
+        <p id="core-model" class="core-model">…</p>
+        <div class="stats">
+          <span class="stat"><span id="stat-brain-dot" class="dot"></span><b id="stat-brain">…</b></span>
+          <span class="stat"><b id="stat-plugins">0</b> plugins live</span>
+          <span class="stat"><b id="stat-tools">0</b> tools · <b id="stat-tokens">0</b> tok</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1. The brain -->
+    <section class="panel" aria-labelledby="brain-title">
+      <header class="panel-head">
+        <span class="index">01</span>
+        <div>
+          <h2 id="brain-title">Brain</h2>
+          <p>The model that thinks. Switch at any time: the voice, the plugins and the rules stay the same.</p>
+        </div>
+      </header>
+      <div id="providers" class="providers" role="radiogroup" aria-label="Provider"></div>
+
+      <div class="subhead">
+        <h3>Model</h3>
+        <div id="ctx" class="ctx" hidden>
+          <span>Context</span>
+          <div id="ctx-choices" class="segmented" role="radiogroup" aria-label="Context window"></div>
+        </div>
+      </div>
+      <div id="models" class="models" role="radiogroup" aria-label="Model"></div>
+
+      <div id="get-models" class="get-models" hidden>
+        <div class="subhead"><h3>Get a model</h3><small>Downloaded by Ollama on this computer, free, works offline.</small></div>
+        <div id="recommended" class="recommended"></div>
+        <form id="pull-form" class="pull-form" autocomplete="off">
+          <input id="pull-name" type="text" placeholder="Any model from ollama.com, e.g. ministral-3:14b" maxlength="100" aria-label="Model name">
+          <button class="btn" type="submit">Download</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- 2. The plugins -->
+    <section class="panel" aria-labelledby="plugins-title">
+      <header class="panel-head">
+        <span class="index">02</span>
+        <div>
+          <h2 id="plugins-title">Plugins</h2>
+          <p>What the agent can reach. MCP servers running on this computer, used by Ollama, the Claude API and OpenAI-compatible brains.</p>
+        </div>
+      </header>
+      <p id="cc-note" class="note" hidden>Claude Code is the brain right now: it uses the connectors of your Claude account. These plugins work when you switch to a local brain.</p>
+
+      <div id="budget" class="budget" hidden>
+        <div class="budget-text"><span id="budget-label"></span><b id="budget-value"></b></div>
+        <div class="progress"><i id="budget-bar"></i></div>
+      </div>
+
+      <div id="plugins" class="plugins"></div>
+
+      <div class="subhead"><h3>Add a plugin</h3></div>
+      <div id="catalog" class="catalog"></div>
+
+      <p class="vault">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
+        <span>Secrets stay in <b id="vault-where">your system's credential vault</b>; this page never sees them. Anything that changes your data (send, create, delete) waits for your "yes".</span>
+      </p>
+    </section>
+  </main>
+
+  <!-- Add a plugin -->
+  <dialog id="add-dialog" class="sheet-dialog">
+    <form id="add-form" method="dialog" autocomplete="off">
+      <header class="dialog-head">
+        <span id="add-glyph" class="glyph">+</span>
+        <div>
+          <h2 id="add-title">Add a plugin</h2>
+          <p id="add-tagline"></p>
+        </div>
+      </header>
+      <div id="add-body" class="dialog-body"></div>
+      <p id="add-error" class="error" role="alert" hidden></p>
+      <footer class="dialog-foot">
+        <button type="button" class="btn ghost" data-cancel>Cancel</button>
+        <button type="submit" class="btn" id="add-submit">Connect</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <script src="/static/common.js"></script>
+  <script src="/static/agent.js"></script>
+</body>
+</html>
