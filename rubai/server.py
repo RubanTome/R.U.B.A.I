@@ -11,6 +11,9 @@
 - POST /api/provider -> switch the brain (claude-code, anthropic, ollama, openai)
 - POST /api/app-tool -> run one app tool (used by Claude Code's MCP process)
 - GET  /api/health  -> app status (provider, ready, models, language, skills)
+- GET  /agent       -> the Agent page: pick the brain and connect plugins
+- /api/agent/brain, /api/model, /api/ollama/* -> brains and local models
+- /api/plugins      -> MCP plugins for the local brains (secrets stay here)
 - GET  /brain       -> the Brain section: 3D map of the Notion notes
 - GET  /api/brain   -> the cached Notion graph and the sync status
 - POST /api/brain/refresh -> read Notion again in the background
@@ -30,7 +33,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, app_control, providers, skills
+from . import __version__, app_control, plugins, providers, skills
 from .brain import MODEL_CHOICES, BrainError, create_brain, model_list
 from .config import settings
 from .conversations import (
@@ -123,6 +126,38 @@ class PullRequest(BaseModel):
     model: str = Field(..., pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
 
 
+class PluginRequest(BaseModel):
+    # A ready-made plugin (notion, gmail...) or a custom one.
+    preset: str | None = Field(None, max_length=40)
+    id: str | None = Field(None, max_length=24)
+    name: str | None = Field(None, max_length=40)
+    transport: Literal["stdio", "http"] | None = None
+    command: str | None = Field(None, max_length=300)
+    args: list[str] = Field(default_factory=list, max_length=40)
+    url: str | None = Field(None, max_length=500)
+    # Names of the custom plugin's secrets (environment variables).
+    secret_names: list[str] = Field(default_factory=list, max_length=10)
+    # HTTP server: send the secret TOKEN as "Authorization: Bearer ...".
+    token: bool = False
+    # Secret values: kept in the vault, never sent back.
+    secrets: dict[str, str] = Field(default_factory=dict, max_length=10)
+
+
+class PluginChanges(BaseModel):
+    enabled: bool | None = None
+    disabled_tools: list[str] | None = Field(None, max_length=500)
+    free_tools: list[str] | None = Field(None, max_length=500)
+
+
+class SecretValues(BaseModel):
+    # "" removes a secret.
+    values: dict[str, str] = Field(..., max_length=10)
+
+
+class ImportRequest(BaseModel):
+    names: list[str] = Field(..., min_length=1, max_length=30)
+
+
 class TranscribeResponse(BaseModel):
     text: str
     # True when a partial request was skipped because Whisper was busy.
@@ -139,6 +174,7 @@ def create_app(
     transcriber: Any | None = None,
     store: ConversationStore | None = None,
     notion: BrainSync | None = None,
+    plugin_manager: plugins.PluginManager | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -146,7 +182,10 @@ def create_app(
         # is not slow ("auto" may need it in browsers without speech recognition).
         if settings.stt in ("local", "auto"):
             app.state.transcriber.preload_in_background()
+        # Start the plugins in the background (npx can take a few seconds).
+        app.state.plugins.start()
         yield
+        app.state.plugins.close()
 
     app = FastAPI(title="R.U.B.A.I", version=__version__, lifespan=lifespan)
     app.state.brain = brain or create_brain()
@@ -175,6 +214,8 @@ def create_app(
         store=app.state.store,
     )
     app_control.current = app.state.control
+    app.state.plugins = plugin_manager or plugins.PluginManager(settings.home)
+    plugins.current = app.state.plugins
 
     @app.get("/api/health")
     def health() -> dict:
@@ -475,6 +516,79 @@ def create_app(
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache"},
         )
+
+    # ---------------------------------------------- Agent page: the plugins
+    def plugin_error(e: plugins.PluginError) -> HTTPException:
+        return HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/api/plugins")
+    def list_plugins(request: Request) -> dict:
+        local_only(request)
+        return app.state.plugins.describe()
+
+    @app.post("/api/plugins")
+    def add_plugin(req: PluginRequest, request: Request) -> dict:
+        local_only(request)
+        spec = req.model_dump(exclude={"secrets", "secret_names"})
+        spec["secrets"] = req.secret_names
+        try:
+            return app.state.plugins.add(spec, req.secrets)
+        except plugins.PluginError as e:
+            raise plugin_error(e) from e
+
+    @app.patch("/api/plugins/{plugin_id}")
+    def change_plugin(plugin_id: str, req: PluginChanges, request: Request) -> dict:
+        local_only(request)
+        try:
+            return app.state.plugins.update(
+                plugin_id, req.model_dump(exclude_none=True)
+            )
+        except plugins.PluginError as e:
+            raise plugin_error(e) from e
+
+    @app.put("/api/plugins/{plugin_id}/secrets")
+    def plugin_secrets(plugin_id: str, req: SecretValues, request: Request) -> dict:
+        local_only(request)
+        try:
+            return app.state.plugins.set_secrets(plugin_id, req.values)
+        except plugins.PluginError as e:
+            raise plugin_error(e) from e
+
+    @app.post("/api/plugins/{plugin_id}/reconnect")
+    def reconnect_plugin(plugin_id: str, request: Request) -> dict:
+        local_only(request)
+        try:
+            app.state.plugins.connect(plugin_id)
+            return app.state.plugins.describe_one(plugin_id)
+        except plugins.PluginError as e:
+            raise plugin_error(e) from e
+
+    @app.delete("/api/plugins/{plugin_id}")
+    def remove_plugin(plugin_id: str, request: Request) -> dict:
+        local_only(request)
+        try:
+            app.state.plugins.remove(plugin_id)
+        except plugins.PluginError as e:
+            raise plugin_error(e) from e
+        return {"status": "ok"}
+
+    @app.get("/api/plugins/claude-code")
+    def claude_code_servers(request: Request) -> dict:
+        """MCP servers added to Claude Code, that can be imported."""
+        local_only(request)
+        return {"servers": app.state.plugins.claude_code_servers()}
+
+    @app.post("/api/plugins/claude-code")
+    def import_claude_code(req: ImportRequest, request: Request) -> dict:
+        local_only(request)
+        try:
+            return {"added": app.state.plugins.import_claude_code(req.names)}
+        except plugins.PluginError as e:
+            raise plugin_error(e) from e
+
+    @app.get("/agent")
+    def agent_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "agent.html")
 
     @app.post("/api/app-tool")
     def app_tool(req: AppToolRequest) -> dict:
