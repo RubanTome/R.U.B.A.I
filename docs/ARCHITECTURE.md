@@ -68,6 +68,8 @@ web/               the interface (index.html, style.css, app.js)
   brain-voice.js   talking from the Brain page
   common.*         shared by every page: token meter, voice commands that
                    move from one page to another
+  glass.css        the liquid glass material shared by every page (glass
+                   fill, blur, specular rim, shadows) and the ambient light
   vendor/          three.js and the Chakra Petch font, served locally
 tests/             automated tests (pytest), no API key needed
 ```
