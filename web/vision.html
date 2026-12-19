@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/vision.css">
   <link rel="stylesheet" href="/static/common.css">
 </head>
-<body>
+<body data-hands-manual>
   <div class="ambient" aria-hidden="true"><span class="grid"></span><span class="a1"></span><span class="a2"></span><span class="a3"></span></div>
 
   <header class="bar">
@@ -31,6 +31,8 @@
       <span class="chip mono"><b id="hud-fps">0</b> fps</span>
       <button id="new-chat" class="chip-btn" type="button" title="Open a chat window without the gesture">+ Chat</button>
       <button id="toggle-video" class="chip-btn" type="button" aria-pressed="false">Hide video</button>
+      <button id="toggle-mini" class="chip-btn" type="button" aria-pressed="false" title="Keep the camera small in a corner">Mini camera</button>
+      <button id="fullscreen" class="chip-btn" type="button" title="Full screen (F11)">⛶ Full screen</button>
       <button id="stop" class="chip-btn danger" type="button">Stop camera</button>
     </div>
   </header>
@@ -40,7 +42,6 @@
   <!-- The camera fills the screen; the hand skeleton is drawn on top, then
        the chat windows float above both. -->
   <main id="stage" class="stage">
-    <video id="video" class="video" playsinline muted></video>
     <canvas id="overlay" class="overlay" aria-hidden="true"></canvas>
     <div id="windows" class="windows"></div>
 
@@ -56,6 +57,10 @@
         <li>
           <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M20 40V14a4 4 0 0 1 8 0v14"/><path d="M28 24l8 2a4 4 0 0 1 3 4v10"/></svg>
           <span><b>Point</b> at a window with one finger and rest a moment to grab it, then move your finger: the window follows.</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14"/><circle cx="24" cy="24" r="3"/></svg>
+          <span><b>Click</b> any button or link of the app the same way: point at it and rest until the ring fills. Hand control follows you on every page, the camera in a corner.</span>
         </li>
         <li>
           <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 22V12M20 22V8M26 22V9M32 24v-9"/><path d="M14 22c0 12 4 18 12 18s12-6 12-14l2-6"/></svg>
@@ -88,6 +93,7 @@
 
   <script src="/static/common.js"></script>
   <script src="/static/vision-gestures.js"></script>
+  <script src="/static/hands.js"></script>
   <script type="module" src="/static/vision.js"></script>
 </body>
 </html>

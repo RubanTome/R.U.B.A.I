@@ -106,16 +106,16 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 
 /* ------------------------------------------------------------ stage */
 .stage { position: fixed; inset: 0; overflow: hidden; }
-.video, .overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
-.video {
+.stage > .hands-video, .overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+.stage > .hands-video {
   object-fit: cover;
   transform: scaleX(-1); /* a mirror: move right, the image moves right */
   opacity: 0;
   filter: saturate(0.75) brightness(0.8) contrast(1.05);
   transition: opacity 0.6s var(--ease);
 }
-.stage.live .video { opacity: 0.85; }
-.stage.live.no-video .video { opacity: 0; }
+.stage.live > .hands-video { opacity: 0.85; }
+.stage.live.no-video > .hands-video { opacity: 0; }
 .overlay { pointer-events: none; z-index: 2; }
 .windows { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
 .windows > * { pointer-events: auto; }
