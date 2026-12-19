@@ -49,8 +49,8 @@ class Settings:
     # Optional hint sentence for Whisper (names and words you use often).
     whisper_prompt: str = os.getenv("RUBAI_WHISPER_PROMPT", "").strip()
     # Default voice that reads answers: a neural voice id such as
-    # rubai-jarvis-fr or fr-FR-HenriNeural. Empty = first voice of the
-    # language (the Jarvis style voice). It can also be picked in the app.
+    # fr-FR-EloiseNeural or rubai-jarvis-fr. Empty = first voice of the
+    # language (Eloise in French). It can also be picked in the app.
     tts_voice: str = os.getenv("RUBAI_TTS_VOICE", "").strip()
     # Language used for speech recognition and the spoken voice (BCP 47 tag).
     language: str = os.getenv("RUBAI_LANGUAGE", "fr-FR")

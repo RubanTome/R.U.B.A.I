@@ -104,12 +104,13 @@ travels.
 
 ## The voice
 
-The default voice is now "R.U.B.A.I (Jarvis style)" (`rubai-jarvis-fr`, and
-`rubai-jarvis-en` in English): Microsoft's Henri (French) or Ryan (British)
-neural voice, slightly lower, for a calm butler tone. It is **not** a copy of
-the films' actor or his French dub: cloning a real person's voice without
-their consent is not something this project does. Any other voice can still
-be picked in Settings → Voice.
+The default French voice is **Eloise** (`fr-FR-EloiseNeural`), read at her
+natural pace: Ruben picked it for sounding human and conversational, after
+listening to the free French and multilingual voices. "Jarvis style"
+(`rubai-jarvis-fr`) is still offered: Microsoft's Yves (formerly Henri),
+slightly lower. It is **not** a copy of the films' actor or his French dub:
+cloning a real person's voice without their consent is not something this
+project does. Any other voice can be picked in Settings → Voice.
 
 ## Next steps
 

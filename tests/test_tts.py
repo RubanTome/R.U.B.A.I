@@ -25,9 +25,11 @@ class BrokenCommunicate(FakeCommunicate):
 
 
 def test_synthesize_collects_audio_chunks():
-    audio = asyncio.run(tts.synthesize("Bonjour", "fr-FR-HenriNeural", FakeCommunicate))
+    audio = asyncio.run(
+        tts.synthesize("Bonjour", "fr-FR-DeniseNeural", FakeCommunicate)
+    )
     assert audio == b"ID3mp3"
-    assert FakeCommunicate.calls[-1] == ("Bonjour", "fr-FR-HenriNeural")
+    assert FakeCommunicate.calls[-1] == ("Bonjour", "fr-FR-DeniseNeural")
 
 
 def test_network_error_is_a_speech_error():
@@ -43,22 +45,28 @@ def test_empty_text():
 def test_french_voices_have_both_genders():
     voices = tts.voices_for("fr-FR")
     assert {v["gender"] for v in voices} == {"female", "male"}
-    assert tts.default_voice("fr-FR") == tts.JARVIS_FR
+    assert tts.default_voice("fr-FR") == tts.ELOISE
+    # An older voice name saved in the settings still works.
     assert tts.is_known_voice("fr-FR-HenriNeural")
     assert not tts.is_known_voice("../../etc/passwd")
 
 
 def test_unknown_language_falls_back_to_english():
-    assert tts.voices_for("ja-JP")[0]["id"] == tts.JARVIS_EN
+    assert tts.voices_for("ja-JP") == tts.voices_for("en-US")
 
 
 def test_jarvis_style_is_a_lower_stock_voice():
     audio = asyncio.run(tts.synthesize("Bonjour", tts.JARVIS_FR, FakeCommunicate))
     assert audio == b"ID3mp3"
-    assert FakeCommunicate.calls[-1] == ("Bonjour", "fr-FR-HenriNeural")
+    assert FakeCommunicate.calls[-1] == ("Bonjour", "fr-FR-YvesNeural")
     assert FakeCommunicate.options["pitch"].startswith("-")
     assert tts.is_known_voice(tts.JARVIS_FR)
-    assert tts.voices_for("en-US")[0]["id"] == tts.JARVIS_EN
+
+
+def test_eloise_is_read_at_her_natural_pace():
+    asyncio.run(tts.synthesize("Bonjour", tts.ELOISE, FakeCommunicate))
+    assert FakeCommunicate.calls[-1] == ("Bonjour", "fr-FR-EloiseNeural")
+    assert FakeCommunicate.options["rate"] == "+0%"
 
 
 def test_audio_is_streamed_piece_by_piece():

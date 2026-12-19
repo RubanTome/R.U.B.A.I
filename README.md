@@ -101,7 +101,7 @@ The **Voice** menu picks the voice that reads answers:
   Chrome have good ones; Brave and Firefox only have more robotic system voices.
 
 `RUBAI_TTS_VOICE` in `.env` sets the default natural voice, for example
-`RUBAI_TTS_VOICE=fr-FR-HenriNeural` for a male voice.
+`RUBAI_TTS_VOICE=fr-FR-YvesNeural` for a male voice (default: Eloise).
 
 R.U.B.A.I starts speaking as soon as the first sentence of the answer is
 written, while Claude writes the rest, and keeps Claude Code running between
