@@ -557,7 +557,9 @@
       brain: s(t.sent, firstWord),
       voice: s(firstWord, t.sound),
     };
-    Rubai.showTiming(parts);
+    // An old cached common.js may lack showTiming: never let the timer
+    // stop the voice.
+    if (typeof Rubai.showTiming === "function") Rubai.showTiming(parts);
     console.info("R.U.B.A.I response time (s)", parts);
   }
 

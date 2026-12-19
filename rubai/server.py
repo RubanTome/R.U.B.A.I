@@ -22,9 +22,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import html
 import json
 import logging
+import re
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -42,7 +44,6 @@ from fastapi import (
     WebSocket,
 )
 from fastapi.responses import (
-    FileResponse,
     HTMLResponse,
     RedirectResponse,
     Response,
@@ -85,6 +86,35 @@ from .tts import (
 log = logging.getLogger(__name__)
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+_ASSET = re.compile(r'((?:src|href)=")(/static/([^"?#]+))(")')
+
+
+def _asset_version(name: str) -> str:
+    """A short fingerprint of a web file, so the URL changes with its content."""
+    path = (WEB_DIR / name).resolve()
+    try:
+        path.relative_to(WEB_DIR.resolve())
+        return hashlib.sha1(path.read_bytes()).hexdigest()[:10]
+    except (OSError, ValueError):
+        return ""
+
+
+def page(name: str) -> HTMLResponse:
+    """Serve an HTML page whose /static/ links carry ?v=<fingerprint>.
+
+    After an update, a browser that kept an old script in its cache sees a
+    new URL and fetches the new file, so old and new scripts never mix.
+    """
+    text = (WEB_DIR / name).read_text(encoding="utf-8")
+
+    def versioned(m: re.Match) -> str:
+        version = _asset_version(m.group(3))
+        if not version:
+            return m.group(0)
+        return f"{m.group(1)}{m.group(2)}?v={version}{m.group(4)}"
+
+    return HTMLResponse(_ASSET.sub(versioned, text))
 
 
 class ChatRequest(BaseModel):
@@ -690,8 +720,8 @@ def create_app(
             raise plugin_error(e) from e
 
     @app.get("/agent")
-    def agent_page() -> FileResponse:
-        return FileResponse(WEB_DIR / "agent.html")
+    def agent_page() -> HTMLResponse:
+        return page("agent.html")
 
     @app.post("/api/app-tool")
     def app_tool(req: AppToolRequest) -> dict:
@@ -758,13 +788,13 @@ def create_app(
         return {"connected": False}
 
     @app.get("/")
-    def index() -> FileResponse:
-        return FileResponse(WEB_DIR / "index.html")
+    def index() -> HTMLResponse:
+        return page("index.html")
 
     # ---------------------------------------------------- Brain (Notion map)
     @app.get("/brain")
-    def brain_page() -> FileResponse:
-        return FileResponse(WEB_DIR / "brain.html")
+    def brain_page() -> HTMLResponse:
+        return page("brain.html")
 
     @app.get("/api/brain")
     def brain_graph() -> dict:
