@@ -26,10 +26,10 @@ class BrokenCommunicate(FakeCommunicate):
 
 def test_synthesize_collects_audio_chunks():
     audio = asyncio.run(
-        tts.synthesize("Bonjour", "fr-FR-DeniseNeural", FakeCommunicate)
+        tts.synthesize("Bonjour", "fr-CA-SylvieNeural", FakeCommunicate)
     )
     assert audio == b"ID3mp3"
-    assert FakeCommunicate.calls[-1] == ("Bonjour", "fr-FR-DeniseNeural")
+    assert FakeCommunicate.calls[-1] == ("Bonjour", "fr-CA-SylvieNeural")
 
 
 def test_network_error_is_a_speech_error():
@@ -63,10 +63,10 @@ def test_jarvis_style_is_a_lower_stock_voice():
     assert tts.is_known_voice(tts.JARVIS_FR)
 
 
-def test_eloise_is_read_at_her_natural_pace():
+def test_eloise_is_the_listed_yvette_voice():
     asyncio.run(tts.synthesize("Bonjour", tts.ELOISE, FakeCommunicate))
-    assert FakeCommunicate.calls[-1] == ("Bonjour", "fr-FR-EloiseNeural")
-    assert FakeCommunicate.options["rate"] == "+0%"
+    assert FakeCommunicate.calls[-1] == ("Bonjour", "fr-FR-YvetteNeural")
+    assert FakeCommunicate.options["rate"] == "+5%"
 
 
 def test_audio_is_streamed_piece_by_piece():

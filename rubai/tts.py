@@ -25,18 +25,21 @@ JARVIS_FR = "rubai-jarvis-fr"
 JARVIS_EN = "rubai-jarvis-en"
 ELOISE = "fr-FR-EloiseNeural"
 STYLES: dict[str, tuple[str, str, str]] = {
-    # Eloise, read at her natural pace: the default voice, picked by Ruben
-    # for sounding human and conversational.
-    ELOISE: (ELOISE, "+0%", "+0Hz"),
+    # Eloise: the default voice, picked by Ruben for sounding human and
+    # conversational (as he heard it in the app, a little faster). Microsoft
+    # no longer lists her: the same voice is now called Yvette.
+    ELOISE: ("fr-FR-YvetteNeural", "+5%", "+0Hz"),
     # "Jarvis style": a calm, low male voice made from a stock neural voice
     # with a lower pitch. NOT a copy of any actor's voice (cloning a real
     # person's voice is not something we do).
     JARVIS_FR: ("fr-FR-YvesNeural", "+0%", "-6Hz"),
     JARVIS_EN: ("en-GB-RyanNeural", "+0%", "-6Hz"),
-    # Older names of the same male voice (Microsoft renamed it Yves), kept so
-    # a voice saved in the settings still works.
+    # Older names of voices Microsoft now calls Yves or Yvette (same sound),
+    # kept so a voice saved in the settings still works.
     "fr-FR-HenriNeural": ("fr-FR-YvesNeural", "+5%", "+0Hz"),
     "fr-FR-RemyMultilingualNeural": ("fr-FR-YvesNeural", "+5%", "+0Hz"),
+    "fr-FR-DeniseNeural": ("fr-FR-YvetteNeural", "+5%", "+0Hz"),
+    "fr-FR-VivienneMultilingualNeural": ("fr-FR-YvetteNeural", "+5%", "+0Hz"),
 }
 
 # Plain voices are read a little faster than their natural pace.
@@ -48,8 +51,6 @@ DEFAULT_PITCH = "+0Hz"
 VOICES: dict[str, list[tuple[str, str, str]]] = {
     "fr": [
         (ELOISE, "Eloise", "female"),
-        ("fr-FR-VivienneMultilingualNeural", "Vivienne", "female"),
-        ("fr-FR-DeniseNeural", "Denise", "female"),
         ("fr-CA-SylvieNeural", "Sylvie (Canada)", "female"),
         ("fr-BE-CharlineNeural", "Charline (Belgium)", "female"),
         ("fr-FR-YvesNeural", "Yves", "male"),
