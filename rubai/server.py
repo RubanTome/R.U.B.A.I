@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -133,7 +134,12 @@ def create_app(
         # is not slow ("auto" may need it in browsers without speech recognition).
         if settings.stt in ("local", "auto"):
             app.state.transcriber.preload_in_background()
+        # Claude Code starts now, not when you ask the first question.
+        prewarm(app.state.brain)
         yield
+        close = getattr(app.state.brain, "close", None)
+        if close:
+            close()
 
     app = FastAPI(title="R.U.B.A.I", version=__version__, lifespan=lifespan)
     app.state.brain = brain or create_brain()
@@ -148,8 +154,12 @@ def create_app(
     def switch_provider(provider_id: str) -> None:
         if getattr(app.state.brain, "provider", None) != provider_id:
             with app.state.contexts.lock:
+                old = app.state.brain
                 app.state.brain = providers.create_provider(provider_id)
                 app.state.contexts.new_brain()
+                if getattr(old, "close", None):
+                    old.close()
+            prewarm(app.state.brain)
         providers.save_provider(provider_id)
 
     app.state.control = app_control.AppControl(
@@ -433,6 +443,13 @@ def create_app(
 
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     return app
+
+
+def prewarm(brain: Any) -> None:
+    """Let the brain get ready for the next question in the background."""
+    start = getattr(brain, "prewarm", None)
+    if start:
+        threading.Thread(target=start, daemon=True).start()
 
 
 def brain_models(brain: Any) -> list[dict[str, str]]:

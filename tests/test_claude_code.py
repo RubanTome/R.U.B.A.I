@@ -470,3 +470,36 @@ def test_routing_can_be_turned_off(tmp_path):
     denied = denied_servers(runner.calls[0])
     assert "Notion" not in denied
     assert "Claude Docs" in denied
+
+
+class WarmFakeRunner(FakeRunner):
+    def __init__(self, *outputs):
+        super().__init__(*outputs)
+        self.prewarmed = []
+        self.closed = False
+
+    def prewarm(self, args, cwd, env):
+        self.prewarmed.append(args)
+
+    def close(self):
+        self.closed = True
+
+
+def test_next_question_is_prepared_in_advance(tmp_path):
+    runner = WarmFakeRunner(ok("One"), ok("Two"))
+    brain = ClaudeCodeBrain(executable="claude", workdir=tmp_path, runner=runner)
+    brain.prewarm()
+    # The process started in advance has the command line of the question.
+    brain.ask("hello")
+    assert runner.prewarmed[-1] == runner.calls[0].args
+    # A new conversation: prepared without --resume, with the model in use.
+    brain.ask("again", model="haiku")
+    brain.reset()
+    assert "--resume" not in runner.prewarmed[-1]
+    assert runner.prewarmed[-1][runner.prewarmed[-1].index("--model") + 1] == "haiku"
+    # A saved conversation: prepared with its session.
+    brain.import_state({"session_id": "sess-9"})
+    args = runner.prewarmed[-1]
+    assert args[args.index("--resume") + 1] == "sess-9"
+    brain.close()
+    assert runner.closed

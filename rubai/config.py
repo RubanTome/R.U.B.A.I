@@ -51,6 +51,14 @@ class Settings:
     tts_voice: str = os.getenv("RUBAI_TTS_VOICE", "").strip()
     # Language used for speech recognition and the spoken voice (BCP 47 tag).
     language: str = os.getenv("RUBAI_LANGUAGE", "fr-FR")
+    # Keep Claude Code running between questions (no start-up time before
+    # each answer, see warm_claude.py). 0 = start it for every question.
+    warm_claude: bool = os.getenv("RUBAI_WARM_CLAUDE", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+        "off",
+    )
     # After this many minutes without a question, the next one starts a new
     # conversation: a long history is re-read by Claude at every answer.
     # 0 = never.
