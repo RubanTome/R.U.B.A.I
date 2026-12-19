@@ -282,92 +282,169 @@
     if (state === "speaking") setState("idle");
   }
 
-  function splitSentences(text) {
-    // Split after . ! ? … followed by a space, so "1.5" or "10:47" stay whole.
-    return text.split(/(?<=[.!?…])\s+/).filter((t) => t.trim());
+  // Where a sentence ends: after . ! ? … ; : followed by a space, or at a
+  // line break, so "1.5" or "10:47" stay whole. Before anything was said, a
+  // long opening is also cut at a comma, to start speaking sooner.
+  const SENTENCE_END = /[.!?…;:](?=\s)|\n/;
+  const FIRST_CUT_LENGTH = 60;
+
+  function sentenceEnd(text, started) {
+    const m = SENTENCE_END.exec(text);
+    if (m) return m.index + m[0].length;
+    if (!started && text.length >= FIRST_CUT_LENGTH) {
+      const comma = text.indexOf(", ", 30);
+      if (comma > 0) return comma + 1;
+    }
+    return -1;
   }
 
-  async function speak(text) {
+  // Markdown is shown, not read: no "asterisk" or "hash" out loud.
+  function speechText(text) {
+    return text
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/[*_`#>|]+/g, " ")
+      .replace(/^\s*[-•]\s+/gm, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  async function fetchSpeech(sentence, voiceId) {
+    const res = await fetch("/api/speak", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: sentence, voice: voiceId }),
+    });
+    if (!res.ok) throw new Error(`Speech error (${res.status})`);
+    return URL.createObjectURL(await res.blob());
+  }
+
+  // Says an answer while it is still being written, sentence by sentence:
+  // the first one is spoken as soon as it is complete, while the brain
+  // writes the rest (the same trick as voice assistants built on LiveKit or
+  // ChatGPT's voice mode). Natural voices are generated in parallel and
+  // played in order. Returns null when reading aloud is off.
+  //   feed(text): more words of the answer;  finish(): the answer is
+  //   complete, resolves when everything was said.
+  function liveSpeaker() {
     stopSpeaking();
-    if (!voiceToggle.checked || !text) {
-      setState("idle");
-      return;
-    }
-    const choice = voiceSelect.value || "browser:";
-    if (choice.startsWith("neural:") && !neuralUnavailable) {
-      try {
-        await speakNeural(text, choice.slice("neural:".length));
-        return;
-      } catch (err) {
-        if (err.name === "AbortError") return;
-        neuralUnavailable = true;
-        fillVoiceMenu();
-        showBanner(
-          "Natural voices are unavailable (no Internet connection?). Using the browser's voice instead."
-        );
-      }
-    }
-    speakBrowser(text, choice.startsWith("browser:") ? choice.slice("browser:".length) : "");
-  }
-
-  async function speakNeural(text, voiceId) {
+    if (!voiceToggle.checked) return null;
     const token = speakToken;
-    const fetchAudio = async (sentence) => {
-      const res = await fetch("/api/speak", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: sentence, voice: voiceId }),
-      });
-      if (!res.ok) throw new Error(`Speech error (${res.status})`);
-      return URL.createObjectURL(await res.blob());
+    const choice = voiceSelect.value || "browser:";
+    let neuralId = choice.startsWith("neural:") && !neuralUnavailable ? choice.slice("neural:".length) : null;
+    const browserVoice = choice.startsWith("browser:") ? choice.slice("browser:".length) : "";
+    let buffer = "";
+    let started = false;
+    let finished = false;
+    let waiting = 0; // sentences not said yet
+    let chain = Promise.resolve();
+    const alive = () => token === speakToken;
+
+    const settle = () => {
+      if (!alive() || waiting) return;
+      // Everything said so far: idle at the end, else the brain still works.
+      if (finished) {
+        if (state === "speaking" || state === "thinking") setState("idle");
+      } else if (state === "speaking") setState("thinking");
     };
-    // Generate every sentence in parallel, play them in order: the first one
-    // starts as soon as it is ready.
-    const pending = splitSentences(text).map(fetchAudio);
-    pending.forEach((p) => p.catch(() => {})); // errors are handled in the loop
-    for (const p of pending) {
-      const url = await p;
-      if (token !== speakToken) throw Object.assign(new Error("stopped"), { name: "AbortError" });
-      await new Promise((resolve, reject) => {
+
+    function playUrl(url) {
+      return new Promise((resolve, reject) => {
+        if (!alive()) return resolve();
         const audio = new Audio(url);
         meterVoice(audio);
         currentAudio = audio;
         audio.onplaying = () => setState("speaking");
         audio.onended = resolve;
-        audio.onpause = () => (token !== speakToken ? resolve() : null);
+        audio.onpause = () => (!alive() ? resolve() : null);
         audio.onerror = () => reject(new Error("Audio playback failed"));
         audio.play().catch(reject);
-      }).finally(() => URL.revokeObjectURL(url));
-      if (token !== speakToken) throw Object.assign(new Error("stopped"), { name: "AbortError" });
+      }).finally(() => {
+        URL.revokeObjectURL(url);
+        if (currentAudio && currentAudio.src === url) currentAudio = null;
+      });
     }
-    currentAudio = null;
-    if (state === "speaking") setState("idle");
+
+    function sayWithBrowser(sentence) {
+      return new Promise((resolve) => {
+        if (!alive() || !window.speechSynthesis) return resolve();
+        const u = new SpeechSynthesisUtterance(sentence);
+        const voice = browserVoices.find((v) => v.name === browserVoice) || browserVoices[0] || null;
+        u.lang = language;
+        if (voice) u.voice = voice;
+        u.rate = 1.05;
+        u.onend = resolve;
+        u.onerror = resolve;
+        // Some browsers never fire onstart (no voice installed): "speaking"
+        // right away, and a safety net so the orb is never stuck.
+        setState("speaking");
+        setTimeout(() => !speechSynthesis.speaking && !speechSynthesis.pending && resolve(), 2000);
+        speechSynthesis.speak(u);
+      });
+    }
+
+    function say(sentence) {
+      sentence = speechText(sentence);
+      if (!sentence || !alive()) return;
+      started = true;
+      waiting++;
+      // Natural voice: asked for now, in parallel with what is being said.
+      const audio = neuralId ? fetchSpeech(sentence, neuralId) : null;
+      if (audio) audio.catch(() => {}); // handled below, in order
+      chain = chain
+        .then(async () => {
+          if (!alive()) return;
+          if (audio && neuralId) {
+            try {
+              await playUrl(await audio);
+              return;
+            } catch (err) {
+              if (!alive()) return;
+              // No Internet? The browser's voice says the rest.
+              neuralId = null;
+              neuralUnavailable = true;
+              fillVoiceMenu();
+              showBanner("Natural voices are unavailable (no Internet connection?). Using the browser's voice instead.");
+            }
+          }
+          await sayWithBrowser(sentence);
+        })
+        .finally(() => {
+          waiting--;
+          settle();
+        });
+    }
+
+    return {
+      get started() {
+        return started;
+      },
+      feed(text) {
+        if (!alive()) return;
+        buffer += text;
+        let cut;
+        while ((cut = sentenceEnd(buffer, started)) > 0) {
+          say(buffer.slice(0, cut));
+          buffer = buffer.slice(cut);
+        }
+      },
+      finish() {
+        finished = true;
+        say(buffer);
+        buffer = "";
+        settle();
+        return chain;
+      },
+    };
   }
 
-  function speakBrowser(text, voiceName) {
-    if (!window.speechSynthesis) {
+  function speak(text) {
+    const speaker = liveSpeaker();
+    if (!speaker) {
       setState("idle");
-      return;
+      return Promise.resolve();
     }
-    const voice = browserVoices.find((v) => v.name === voiceName) || browserVoices[0] || null;
-    const sentences = splitSentences(text);
-    // "speaking" right away: some browsers never fire onstart (no voice
-    // installed), which used to leave R.U.B.A.I stuck on "Thinking…".
-    setState("speaking");
-    setTimeout(() => {
-      if (state === "speaking" && !speechSynthesis.speaking && !speechSynthesis.pending) setState("idle");
-    }, 2000);
-    sentences.forEach((sentence, i) => {
-      const u = new SpeechSynthesisUtterance(sentence.trim());
-      u.lang = language;
-      if (voice) u.voice = voice;
-      u.rate = 1.05;
-      if (i === sentences.length - 1) {
-        u.onend = () => state === "speaking" && setState("idle");
-        u.onerror = () => state === "speaking" && setState("idle");
-      }
-      speechSynthesis.speak(u);
-    });
+    speaker.feed(text || "");
+    return speaker.finish();
   }
 
   // ---------------------------------------------------- server request
@@ -393,6 +470,8 @@
     setState("thinking");
     showTokens({ input: 0, cache_read: 0, cache_write: 0, output: 0, total: 0 }, null, true, 0);
     const askedIn = conversationId;
+    // The answer is spoken while it is written (when the brain streams it).
+    const speaker = liveSpeaker();
     try {
       // Streamed answer: token counts arrive live, then the reply.
       const res = await fetch("/api/chat/stream", {
@@ -406,6 +485,7 @@
       }
       const data = await readEvents(res, (event) => {
         if (event.type === "usage") showTokens(event.usage, null, true, event.steps);
+        else if (event.type === "text" && speaker) speaker.feed(event.text);
       });
       if (data.type === "error") throw new Error(data.detail || "Unknown error");
       showTokens(data.usage, data.session_usage, false, data.steps);
@@ -418,13 +498,33 @@
       if (askedIn !== null) refreshLibrary();
       // App commands ("open the brain on Lab 7", "switch to Haiku"...): when
       // the page changes, the next page says the reply.
+      if (speaker && speaker.started) {
+        // Already being said: let it end before leaving the page, and the
+        // next page doesn't say it again.
+        if (leavesPage(data.ui)) {
+          await speaker.finish();
+          Rubai.run(data.ui, "", uiHandlers, "/");
+        } else {
+          Rubai.run(data.ui, data.reply, uiHandlers, "/");
+          speaker.finish();
+        }
+        return;
+      }
       if (Rubai.run(data.ui, data.reply, uiHandlers, "/")) return;
       speak(data.reply);
     } catch (err) {
+      if (speaker) stopSpeaking();
       $("tokens").classList.remove("live-count");
       addMessage("error", err.message);
       setState("idle", `${escapeHtml(err.message)}<br>${IDLE_HINT}`);
     }
+  }
+
+  // True when these UI commands take us to another page (see Rubai.run).
+  function leavesPage(commands) {
+    return (Array.isArray(commands) ? commands : []).some((cmd) =>
+      cmd.do === "navigate" ? cmd.to !== location.pathname : !uiHandlers[cmd.do]
+    );
   }
 
   // Reads "data: {...}" server-sent events; returns the last one (done/error).

@@ -16,6 +16,7 @@ your plan's usage limits and nothing is billed per request.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -33,6 +34,9 @@ from . import permissions, routing, skills
 from .brain import MODEL_CHOICES, SYSTEM_PROMPT, BrainError, model_list
 from .config import settings
 from .usage import Usage, UsageMeter
+from .warm_claude import WarmRunner
+
+log = logging.getLogger(__name__)
 
 # Called with {"type": "usage", "usage": {...}} while Claude answers.
 EventCallback = Callable[[dict[str, Any]], None]
@@ -167,7 +171,7 @@ class ClaudeCodeBrain:
         executable: str | None = None,
         model: str | None = None,
         workdir: Path | None = None,
-        runner: Any = run_streaming,
+        runner: Any = None,
         timeout: float = 180,
     ):
         self.executable = executable or shutil.which("claude")
@@ -191,8 +195,12 @@ class ClaudeCodeBrain:
         # Context size (tokens) of the last step of the last answer.
         self.last_context = 0
         self._max_context = settings.session_max_tokens
+        if runner is None:
+            runner = WarmRunner() if settings.warm_claude else run_streaming
         self._runner = runner
         self._timeout = timeout
+        # The model of the last question, to start the next process with it.
+        self._last_model_asked = self.model
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------ status
@@ -213,6 +221,14 @@ class ClaudeCodeBrain:
             self.session_id = None
             self.last_context = 0
             self.session_usage = Usage()
+            self.connectors = set()
+            self.prewarm()
+
+    def close(self) -> None:
+        """Stop the Claude Code process kept open, if any."""
+        close = getattr(self._runner, "close", None)
+        if close:
+            close()
 
     def export_state(self) -> dict[str, Any]:
         """The conversation (Claude Code keeps it; we only need its session id)."""
@@ -235,6 +251,7 @@ class ClaudeCodeBrain:
             self.session_usage = Usage()
             # A resumed conversation is not reset for being idle.
             self._last_answer_at = time.monotonic()
+            self.prewarm()
 
     # -------------------------------------------------------------- chat
     def ask(
@@ -270,6 +287,7 @@ class ClaudeCodeBrain:
             self.connectors |= routing.needed_connectors(text)
             self._prepare_workdir()
             permissions.start_turn(text, self.workdir)
+            self._last_model_asked = model or self.model
             try:
                 data = self._call(
                     with_current_time(text), model or self.model, on_event
@@ -285,9 +303,8 @@ class ClaudeCodeBrain:
             self.last_model = _main_model(data) or self.last_model
             return (data.get("result") or "").strip() or "..."
 
-    def _call(
-        self, text: str, model: str | None, on_event: EventCallback | None = None
-    ) -> dict[str, Any]:
+    def _command(self, model: str | None) -> tuple[list[str], dict[str, str]]:
+        """The command line and environment of the next call to Claude Code."""
         args = [
             self.executable,
             "-p",
@@ -354,10 +371,50 @@ class ClaudeCodeBrain:
             # No extended thinking: fewer output tokens, faster answers.
             env["CLAUDE_CODE_DISABLE_THINKING"] = "1"
             env["MAX_THINKING_TOKENS"] = "0"
+        return args, env
+
+    def prewarm(self) -> None:
+        """Start Claude Code for the next question now, if it can be kept open.
+
+        With the warm runner (see warm_claude.py), the start-up time of Claude
+        Code is then paid while nobody waits, not after you spoke.
+        """
+        prewarm = getattr(self._runner, "prewarm", None)
+        if not prewarm or not self.executable:
+            return
+        try:
+            self._prepare_workdir()
+            args, env = self._command(self._last_model_asked)
+            prewarm(args, cwd=self.workdir, env=env)
+        except OSError as e:
+            log.warning("Could not start Claude Code in advance: %s", e)
+
+    def _call(
+        self, text: str, model: str | None, on_event: EventCallback | None = None
+    ) -> dict[str, Any]:
+        args, env = self._command(model)
         meter = UsageMeter()
         result: dict[str, Any] = {}
         other_output: list[str] = []
         last_sent = 0.0
+
+        said_something = False
+
+        def stream_text(event: dict[str, Any]) -> None:
+            # The words of the answer, as Claude writes them: the page can
+            # start speaking the first sentence while the rest is written.
+            nonlocal said_something
+            kind = event.get("type")
+            if kind == "content_block_start" and said_something:
+                block = event.get("content_block") or {}
+                if block.get("type") == "text":
+                    # New text after a tool call: end the previous sentence.
+                    on_event({"type": "text", "text": "\n"})
+            elif kind == "content_block_delta":
+                delta = event.get("delta") or {}
+                if delta.get("type") == "text_delta" and delta.get("text"):
+                    said_something = True
+                    on_event({"type": "text", "text": delta["text"]})
 
         def on_line(line: str) -> None:
             nonlocal result, last_sent
@@ -374,7 +431,10 @@ class ClaudeCodeBrain:
             if message.get("type") == "result" or "is_error" in message:
                 result = message
             elif message.get("type") == "stream_event":
-                changed = meter.feed(message.get("event") or {})
+                event = message.get("event") or {}
+                if on_event:
+                    stream_text(event)
+                changed = meter.feed(event)
                 now = time.monotonic()
                 if changed and on_event and now - last_sent >= USAGE_EVENT_INTERVAL:
                     last_sent = now
