@@ -37,7 +37,7 @@ function stageSize() {
 
 function resizeCanvas() {
   const { width, height } = stageSize();
-  const ratio = window.devicePixelRatio || 1;
+  const ratio = 1; // soft glowing lines: no need for the full pixel density
   canvas.width = Math.round(width * ratio);
   canvas.height = Math.round(height * ratio);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -108,6 +108,7 @@ function onHands(hands) {
   frames += 1;
   if (now - fpsSince >= 1000) {
     $("hud-fps").textContent = String(Math.round((frames * 1000) / (now - fpsSince)));
+    $("hud-engine").textContent = `${Hands.delegate || "…"} · ${Math.round(Hands.detectMs)} ms`;
     frames = 0;
     fpsSince = now;
   }

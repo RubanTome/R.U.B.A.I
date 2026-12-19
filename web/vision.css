@@ -111,10 +111,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
   object-fit: cover;
   transform: scaleX(-1); /* a mirror: move right, the image moves right */
   opacity: 0;
-  filter: saturate(0.75) brightness(0.8) contrast(1.05);
   transition: opacity 0.6s var(--ease);
 }
-.stage.live > .hands-video { opacity: 0.85; }
+.stage.live > .hands-video { opacity: 0.7; }
 .stage.live.no-video > .hands-video { opacity: 0; }
 .overlay { pointer-events: none; z-index: 2; }
 .windows { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
@@ -217,3 +216,16 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
   .chat-window { animation: none; }
   .msg.assistant.thinking::after { animation: none; }
 }
+
+/* Over the live camera, blurring what is behind the glass would be redone on
+   every video frame: a lot of GPU time stolen from the hand tracking. The
+   glass turns into tinted glass instead. */
+body.hands-live .stage.live:not(.mini):not(.no-video) .chat-window,
+body.hands-live .bar > .bar-side,
+body.hands-live .hud-bar {
+  -webkit-backdrop-filter: none;
+          backdrop-filter: none;
+}
+body.hands-live .stage.live:not(.mini):not(.no-video) .chat-window { background: rgba(10, 20, 46, 0.84); }
+body.hands-live .bar > .bar-side,
+body.hands-live .hud-bar { background: rgba(10, 20, 46, 0.72); }

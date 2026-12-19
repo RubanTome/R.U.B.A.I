@@ -56,11 +56,24 @@
   const mini = corner.querySelector("canvas");
   const miniCtx = mini.getContext("2d");
 
-  // The cursor, above everything, never in the way of the mouse.
-  const overlay = document.createElement("canvas");
-  overlay.className = "hands-cursor";
-  overlay.setAttribute("aria-hidden", "true");
-  const ctx = overlay.getContext("2d");
+  // The cursor and the frame being held: two light DOM elements moved with
+  // transforms (much cheaper than redrawing a full-screen canvas each frame),
+  // above everything and never in the way of the mouse.
+  const RING = 2 * Math.PI * 14;
+  const cursor = document.createElement("div");
+  cursor.className = "hands-cursor";
+  cursor.hidden = true;
+  cursor.setAttribute("aria-hidden", "true");
+  cursor.innerHTML =
+    '<svg viewBox="-20 -20 40 40" width="40" height="40"><circle class="hc-ring" r="14"/>' +
+    `<circle class="hc-dwell" r="14" stroke-dasharray="0 ${RING}" transform="rotate(-90)"/><circle class="hc-dot" r="3"/></svg>`;
+  const dwellArc = cursor.querySelector(".hc-dwell");
+  const framer = document.createElement("div");
+  framer.className = "hands-frame";
+  framer.hidden = true;
+  framer.setAttribute("aria-hidden", "true");
+  framer.innerHTML = "<i></i><i></i><i></i><i></i><b></b>";
+  const framerBar = framer.querySelector("b");
 
   const toast = document.createElement("div");
   toast.className = "hands-toast";
@@ -77,7 +90,23 @@
 
   const css = document.createElement("style");
   css.textContent = `
-    .hands-cursor { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 2147483000; pointer-events: none; }
+    .hands-cursor { position: fixed; left: -20px; top: -20px; width: 40px; height: 40px; z-index: 2147483000; pointer-events: none; will-change: transform; }
+    .hands-cursor svg { display: block; overflow: visible; filter: drop-shadow(0 0 4px rgba(47, 168, 255, 0.9)); }
+    .hands-cursor circle { fill: none; stroke-width: 2; }
+    .hc-ring { stroke: rgba(232, 242, 255, 0.9); }
+    .hc-dwell { stroke: #9fe1ff; stroke-width: 4; }
+    .hc-dot { fill: #e8f7ff !important; stroke: none; }
+    .hands-cursor.grab .hc-ring, .hands-cursor.grab .hc-dwell, .hands-cursor.kind-grab .hc-dwell { stroke: #5cf2c0; }
+    .hands-frame { position: fixed; left: 0; top: 0; z-index: 2147482500; pointer-events: none; will-change: transform, width, height;
+      background: rgba(47, 168, 255, var(--fill, 0.05)); }
+    .hands-frame i { position: absolute; width: 22%; height: 22%; border: 0 solid #9fe1ff; box-shadow: 0 0 8px rgba(47, 168, 255, 0.8); opacity: var(--edge, 0.4); }
+    .hands-frame i:nth-child(1) { left: 0; top: 0; border-width: 3px 0 0 3px; }
+    .hands-frame i:nth-child(2) { right: 0; top: 0; border-width: 3px 3px 0 0; }
+    .hands-frame i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 3px 3px; }
+    .hands-frame i:nth-child(4) { right: 0; bottom: 0; border-width: 0 3px 3px 0; }
+    .hands-frame b { position: absolute; left: 0; bottom: -12px; height: 3px; width: 100%; background: #9fe1ff; transform-origin: left; transform: scaleX(var(--progress, 0)); }
+    /* While the camera runs, drop the decor that costs frames. */
+    body.hands-live .ambient { display: none; }
     .hands-corner {
       position: fixed; z-index: 2147482000;
       width: clamp(180px, 20vw, 280px); aspect-ratio: 16 / 9;
@@ -109,7 +138,7 @@
 
   function mountChrome() {
     if (!css.isConnected) document.head.append(css);
-    for (const el of [corner, overlay, toast]) if (!el.isConnected) document.body.append(el);
+    for (const el of [corner, cursor, framer, toast]) if (!el.isConnected) document.body.append(el);
   }
 
   // ---------------------------------------------------------- layout
@@ -123,17 +152,13 @@
   }
 
   function sizeMini() {
-    const ratio = window.devicePixelRatio || 1;
+    const ratio = 1; // a small preview: full resolution is not worth the cost
     mini.width = Math.round(corner.clientWidth * ratio);
     mini.height = Math.round(corner.clientHeight * ratio);
     miniCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
 
   function sizeOverlay() {
-    const ratio = window.devicePixelRatio || 1;
-    overlay.width = Math.round(innerWidth * ratio);
-    overlay.height = Math.round(innerHeight * ratio);
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     if (!corner.hidden) sizeMini();
   }
 
@@ -157,14 +182,18 @@
       baseOptions: { modelAssetPath: MODEL, delegate },
       runningMode: "VIDEO",
       numHands: 2,
-      minHandDetectionConfidence: 0.6,
-      minHandPresenceConfidence: 0.6,
-      minTrackingConfidence: 0.5,
+      // Keep following a moving hand instead of searching for it again
+      // (searching is slower and loses the hand for a few frames).
+      minHandDetectionConfidence: 0.5,
+      minHandPresenceConfidence: 0.5,
+      minTrackingConfidence: 0.4,
     });
     try {
       landmarker = await HandLandmarker.createFromOptions(files, options("GPU"));
+      api.delegate = "GPU";
     } catch {
       landmarker = await HandLandmarker.createFromOptions(files, options("CPU"));
+      api.delegate = "CPU";
     }
     connections = HandLandmarker.HAND_CONNECTIONS;
     return landmarker;
@@ -174,7 +203,9 @@
     if (running) return;
     mountChrome();
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+      // MediaPipe works on a small image anyway (192-224 px): a lighter
+      // camera image saves the copy to the GPU on every frame.
+      video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 }, facingMode: "user" },
       audio: false,
     });
     try {
@@ -186,6 +217,7 @@
       throw e;
     }
     running = true;
+    document.body.classList.add("hands-live");
     sessionStorage.setItem(KEY, "on");
     layout(mode);
     sizeOverlay();
@@ -201,7 +233,10 @@
     lastVideoTime = -1;
     if (tracker) tracker.reset();
     corner.hidden = true;
-    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    cursor.hidden = true;
+    framer.hidden = true;
+    smooth.clear();
+    document.body.classList.remove("hands-live");
     markHit(null);
     api.onStop();
   }
@@ -218,9 +253,54 @@
       } catch (e) {
         console.warn("Hand tracking frame skipped:", e);
       }
-      track(result?.landmarks || [], now);
+      api.detectMs = api.detectMs * 0.9 + (performance.now() - now) * 0.1;
+      track(filterHands(result, now), now);
     }
     requestAnimationFrame(loop);
+  }
+
+  // ---------------------------------------------------------- smoothing
+  // One Euro filter (Casiez et al.): strong smoothing when the hand is still
+  // (no jitter), almost none when it moves fast (no lag). One per hand
+  // (left/right), per point, per axis.
+  const ONE_EURO = { minCutoff: 1.5, beta: 6, dCutoff: 1 };
+  const smooth = new Map();
+
+  function lowPass(prev, x, alpha) {
+    return prev + alpha * (x - prev);
+  }
+  function alphaFor(cutoff, dt) {
+    const tau = 1 / (2 * Math.PI * cutoff);
+    return 1 / (1 + tau / dt);
+  }
+  function oneEuro(state, x, dt) {
+    if (!state.has) {
+      Object.assign(state, { has: true, x, dx: 0 });
+      return x;
+    }
+    const dx = (x - state.x) / dt;
+    state.dx = lowPass(state.dx, dx, alphaFor(ONE_EURO.dCutoff, dt));
+    const cutoff = ONE_EURO.minCutoff + ONE_EURO.beta * Math.abs(state.dx);
+    state.x = lowPass(state.x, x, alphaFor(cutoff, dt));
+    return state.x;
+  }
+
+  function filterHands(result, now) {
+    const hands = result?.landmarks || [];
+    const seen = new Set();
+    const out = hands.map((points, i) => {
+      let key = result.handedness?.[i]?.[0]?.categoryName || String(i);
+      if (seen.has(key)) key += i;
+      seen.add(key);
+      let f = smooth.get(key);
+      if (!f || now - f.at > 300) f = { at: now, points: points.map(() => ({ x: {}, y: {} })) };
+      const dt = Math.max(0.001, (now - f.at) / 1000) || 1 / 30;
+      f.at = now;
+      smooth.set(key, f);
+      return points.map((p, j) => ({ x: oneEuro(f.points[j].x, p.x, dt), y: oneEuro(f.points[j].y, p.y, dt) }));
+    });
+    for (const key of smooth.keys()) if (!seen.has(key) && now - smooth.get(key).at > 300) smooth.delete(key);
+    return out;
   }
 
   // raw: MediaPipe hands (0..1). Also used by tests with made-up hands.
@@ -266,78 +346,66 @@
 
   // ---------------------------------------------------------- drawing
   function drawCursor(state) {
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
-    if (state.frame) drawFrame(state.frame, state.progress);
-    if (!state.cursor) return;
-    const { x, y } = state.cursor;
+    if (state.frame) {
+      const { x, y, width, height } = state.frame;
+      framer.hidden = false;
+      framer.style.transform = `translate(${x}px, ${y}px)`;
+      framer.style.width = `${width}px`;
+      framer.style.height = `${height}px`;
+      framer.style.setProperty("--progress", state.progress.toFixed(3));
+      framer.style.setProperty("--fill", (0.05 + state.progress * 0.18).toFixed(3));
+      framer.style.setProperty("--edge", state.progress > 0 ? "1" : "0.4");
+    } else framer.hidden = true;
+    if (!state.cursor) {
+      cursor.hidden = true;
+      return;
+    }
+    cursor.hidden = false;
+    cursor.style.transform = `translate(${state.cursor.x}px, ${state.cursor.y}px)`;
     const grabbing = state.grabbed !== null && state.grabbed !== undefined;
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = grabbing ? "#5cf2c0" : "rgba(232, 242, 255, 0.9)";
-    ctx.shadowColor = "rgba(47, 168, 255, 0.9)";
-    ctx.shadowBlur = 10;
-    ctx.beginPath();
-    ctx.arc(x, y, 14, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = "#e8f7ff";
-    ctx.beginPath();
-    ctx.arc(x, y, 3, 0, Math.PI * 2);
-    ctx.fill();
-    if (state.dwell > 0) {
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = state.kind === "click" ? "#9fe1ff" : "#5cf2c0";
-      ctx.beginPath();
-      ctx.arc(x, y, 14, -Math.PI / 2, -Math.PI / 2 + state.dwell * Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.shadowBlur = 0;
+    cursor.classList.toggle("grab", grabbing);
+    cursor.classList.toggle("kind-grab", state.kind === "grab");
+    dwellArc.setAttribute("stroke-dasharray", `${(state.dwell * RING).toFixed(1)} ${RING}`);
   }
 
-  function drawFrame(box, progress) {
-    const { x, y, width: w, height: h } = box;
-    const len = Math.min(w, h) * 0.22;
-    ctx.fillStyle = `rgba(47, 168, 255, ${0.05 + progress * 0.18})`;
-    ctx.fillRect(x, y, w, h);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = progress > 0 ? "#9fe1ff" : "rgba(159, 225, 255, 0.4)";
-    ctx.shadowColor = "rgba(47, 168, 255, 0.9)";
-    ctx.shadowBlur = 12;
-    ctx.beginPath();
-    for (const [cx, cy, dx, dy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) {
-      ctx.moveTo(cx + dx * len, cy);
-      ctx.lineTo(cx, cy);
-      ctx.lineTo(cx, cy + dy * len);
-    }
-    ctx.stroke();
-    if (progress > 0) {
-      ctx.beginPath();
-      ctx.moveTo(x, y + h + 10);
-      ctx.lineTo(x + w * progress, y + h + 10);
-      ctx.stroke();
-    }
-    ctx.shadowBlur = 0;
-  }
-
-  // The hand skeleton, glowing. points: screen points of one hand.
+  // The hand skeleton, glowing. points: screen points of one hand. The glow
+  // is a wide faint line under a thin bright one: canvas shadows look the
+  // same but cost several milliseconds per frame.
   function drawHand(c, points, scale = 1) {
-    c.lineWidth = 2 * scale;
-    c.strokeStyle = "rgba(159, 225, 255, 0.6)";
-    c.shadowColor = "rgba(47, 168, 255, 0.9)";
-    c.shadowBlur = 8 * scale;
+    c.lineCap = "round";
     c.beginPath();
     for (const { start, end } of connections) {
       c.moveTo(points[start].x, points[start].y);
       c.lineTo(points[end].x, points[end].y);
     }
+    c.lineWidth = 7 * scale;
+    c.strokeStyle = "rgba(47, 168, 255, 0.22)";
     c.stroke();
+    c.lineWidth = 2 * scale;
+    c.strokeStyle = "rgba(159, 225, 255, 0.75)";
+    c.stroke();
+    c.fillStyle = "rgba(47, 168, 255, 0.95)";
+    c.beginPath();
     points.forEach((p, i) => {
-      const tip = i % 4 === 0 && i > 0;
-      c.beginPath();
-      c.arc(p.x, p.y, (tip ? 6 : 3) * scale, 0, Math.PI * 2);
-      c.fillStyle = tip ? "#e8f7ff" : "rgba(47, 168, 255, 0.95)";
-      c.shadowBlur = (tip ? 16 : 6) * scale;
-      c.fill();
+      if (i % 4 === 0 && i > 0) return;
+      c.moveTo(p.x + 3 * scale, p.y);
+      c.arc(p.x, p.y, 3 * scale, 0, Math.PI * 2);
     });
-    c.shadowBlur = 0;
+    c.fill();
+    c.fillStyle = "rgba(159, 225, 255, 0.3)";
+    c.beginPath();
+    for (let i = 4; i <= 20; i += 4) {
+      c.moveTo(points[i].x + 11 * scale, points[i].y);
+      c.arc(points[i].x, points[i].y, 11 * scale, 0, Math.PI * 2);
+    }
+    c.fill();
+    c.fillStyle = "#e8f7ff";
+    c.beginPath();
+    for (let i = 4; i <= 20; i += 4) {
+      c.moveTo(points[i].x + 5 * scale, points[i].y);
+      c.arc(points[i].x, points[i].y, 5 * scale, 0, Math.PI * 2);
+    }
+    c.fill();
   }
 
   function drawMini(raw) {
@@ -386,6 +454,8 @@
     get running() {
       return running;
     },
+    delegate: "",
+    detectMs: 0,
     get connections() {
       return connections;
     },
@@ -401,7 +471,8 @@
     configure({ frames = false } = {}) {
       tracker = new RubaiGestures.GestureTracker({
         hitTest: (x, y) => api.resolve(x, y),
-        options: { frames },
+        // The points are already smoothed (One Euro): follow them closely.
+        options: { frames, smoothing: 0.85 },
       });
     },
   };
