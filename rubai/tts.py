@@ -15,6 +15,7 @@ the open source edge-tts package.
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -106,6 +107,21 @@ def is_known_voice(voice: str) -> bool:
 HEDGE_SECONDS = 0.9
 
 
+# Names the voices would spell letter by letter ("R point U point...").
+# "Rubaï" is read like "Dubaï".
+SPOKEN_NAMES = [
+    (re.compile(r"\bR\.?U\.?B\.?A\.?[IÏ]\b", re.IGNORECASE), "Rubaï"),
+    (re.compile(r"\bJ\.?A\.?R\.?V\.?I\.?S\b", re.IGNORECASE), "Jarvis"),
+]
+
+
+def speakable(text: str) -> str:
+    """`text` with names written so that a voice says them as words."""
+    for pattern, name in SPOKEN_NAMES:
+        text = pattern.sub(name, text)
+    return text
+
+
 async def stream_speech(
     text: str,
     voice: str,
@@ -117,7 +133,7 @@ async def stream_speech(
     The browser can start playing the first piece while the rest of the
     sentence is still being generated.
     """
-    text = text.strip()[:MAX_TEXT_CHARS]
+    text = speakable(text.strip()[:MAX_TEXT_CHARS])
     if not text:
         raise SpeechError("Nothing to say.")
     racers: dict[asyncio.Task, AsyncIterator[bytes]] = {}

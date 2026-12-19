@@ -268,7 +268,7 @@
   voiceSelect.addEventListener("change", () => {
     localStorage.setItem("rubai.voice", voiceSelect.value);
     prepareCues();
-    speak(language.startsWith("fr") ? "Bonjour, je suis R.U.B.A.I." : "Hello, I am R.U.B.A.I.");
+    speak(language.startsWith("fr") ? "Bonjour, je suis RUBAI." : "Hello, I am RUBAI.");
   });
 
   if (window.speechSynthesis) {
@@ -382,7 +382,7 @@
     function sayWithBrowser(sentence) {
       return new Promise((resolve) => {
         if (!alive() || !window.speechSynthesis) return resolve();
-        const u = new SpeechSynthesisUtterance(sentence);
+        const u = new SpeechSynthesisUtterance(Rubai.speakable ? Rubai.speakable(sentence) : sentence);
         const voice = browserVoices.find((v) => v.name === browserVoice) || browserVoices[0] || null;
         u.lang = language;
         if (voice) u.voice = voice;

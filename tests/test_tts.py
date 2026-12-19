@@ -131,3 +131,17 @@ def test_a_quick_voice_service_is_asked_once():
 
     assert asyncio.run(collect()) == [b"a"]
     assert len(calls) == 1
+
+
+def test_names_are_said_as_words():
+    assert tts.speakable("Je suis R.U.B.A.I.") == "Je suis Rubaï."
+    assert (
+        tts.speakable("RUBAI, comme J.A.R.V.I.S ou JARVIS")
+        == "Rubaï, comme Jarvis ou Jarvis"
+    )
+    assert tts.speakable("Rubaiyat et rubber") == "Rubaiyat et rubber"
+
+
+def test_names_are_fixed_before_speaking():
+    asyncio.run(tts.synthesize("Ici R.U.B.A.I.", "fr-FR-HenriNeural", FakeCommunicate))
+    assert FakeCommunicate.calls[-1][0] == "Ici Rubaï."
