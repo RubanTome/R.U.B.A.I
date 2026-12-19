@@ -1,5 +1,5 @@
-// Talk to R.U.B.A.I from the Brain page: hold Space (or click "Talk"), say
-// "find Lab 7 DNS", "sync Notion", "back to the voice page"... The AI acts
+// Talk to R.U.B.A.I from the Brain page: press Space (or click "Talk"), then
+// Space again to send. Say "find Lab 7 DNS", "sync Notion", "back to the voice page"... The AI acts
 // with the app tools (rubai/app_control.py), told what this page shows; its
 // answer is read aloud with the voice picked in the settings.
 
@@ -54,7 +54,7 @@
     Rubai.stopSpeaking();
     heard = "";
     setState("listening");
-    show("…", "Release Space or click again to send", true);
+    show("…", "Press Space again when you are done", true);
     if (useBrowser) {
       recognition = new SpeechRecognition();
       recognition.lang = language;
@@ -62,7 +62,7 @@
       recognition.continuous = true;
       recognition.onresult = (e) => {
         heard = [...e.results].map((r) => r[0].transcript).join(" ").trim();
-        show(heard || "…", "Release Space or click again to send", true);
+        show(heard || "…", "Press Space again when you are done", true);
       };
       recognition.onerror = () => {};
       recognition.onend = () => send(heard);
@@ -151,12 +151,9 @@
   document.addEventListener("keydown", (e) => {
     if (e.code !== "Space" || typing(e) || e.repeat) return;
     e.preventDefault();
-    start();
-  });
-  document.addEventListener("keyup", (e) => {
-    if (e.code !== "Space" || typing(e)) return;
-    e.preventDefault();
-    stop();
+    // Space = start, Space again = send.
+    if (state === "listening") stop();
+    else start();
   });
   button.addEventListener("click", () => (state === "listening" ? stop() : start()));
   // Space must not "click" the button again when it has the focus.

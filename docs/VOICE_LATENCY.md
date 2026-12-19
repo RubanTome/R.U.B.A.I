@@ -41,7 +41,7 @@ After each spoken answer, the counter in the bottom-left corner shows
 
 - **stt**: the transcription. In Edge or Chrome, the browser's own recognition
   is near instant; R.U.B.A.I sends what it heard at most 0.35 s after you
-  release Space instead of waiting for the browser to confirm the last word.
+  press Space again instead of waiting for the browser to confirm the last word.
   In Brave or Firefox, Whisper runs on your CPU and takes 1 s or more: use Edge.
 - **brain**: until the first word of the answer. That is the model's own
   reaction time: Haiku answers much sooner than Sonnet or Opus.
