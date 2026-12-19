@@ -286,3 +286,22 @@ def test_pages_and_scripts_are_always_checked(fake_client):
             client.get("/static/app.js", headers={"If-None-Match": etag}).status_code
             == 304
         )
+
+
+def test_pages_link_scripts_with_a_content_version(fake_client):
+    """An update changes the script URLs, so a stale cache can't mix versions."""
+    import hashlib
+    import re
+
+    from rubai.server import WEB_DIR
+
+    client, _ = make_client(fake_client)
+    for path in ("/", "/brain", "/agent"):
+        res = client.get(path)
+        assert res.status_code == 200
+        links = re.findall(r'(?:src|href)="/static/([^"?]+)\?v=(\w+)"', res.text)
+        assert any(name == "common.js" for name, _ in links)
+        for name, version in links:
+            digest = hashlib.sha1((WEB_DIR / name).read_bytes()).hexdigest()
+            assert digest.startswith(version)
+        assert client.get("/static/common.js?v=" + links[0][1]).status_code == 200
