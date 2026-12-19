@@ -265,6 +265,7 @@ def create_app(
     app.state.transcriber = transcriber or Transcriber()
     app.state.synthesize = synthesize
     app.state.stream_speech = stream_speech
+    app.state.live = None
     app.state.store = store or ConversationStore(settings.home / "rubai.db")
     app.state.contexts = BrainContexts(app.state.store)
     app.state.notion = notion or BrainSync(
@@ -349,7 +350,12 @@ def create_app(
         Returns the reply with its details (tokens, model, UI commands).
         """
         control: app_control.AppControl = app.state.control
-        control.begin(req.conversation_id, req.screen or "")
+        # Streamed: each UI command goes to the page at once, while the
+        # answer is still being written and said.
+        on_command = (
+            (lambda cmd: on_event({"type": "ui", "command": cmd})) if on_event else None
+        )
+        control.begin(req.conversation_id, req.screen or "", on_command)
         try:
             reply = ask_brain(req, on_event)
         finally:
@@ -409,9 +415,16 @@ def create_app(
             raise HTTPException(status_code=400, detail=f"Unknown model {req.model!r}.")
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        # Kept for a page the user is sent to in the middle of the answer
+        # ("open the Brain on my DNS note"): it follows the rest of it.
+        live = app.state.live = LiveAnswer()
+
+        def publish(event: dict[str, Any] | None) -> None:
+            queue.put_nowait(event)
+            live.add(event)
 
         def emit(event: dict[str, Any] | None) -> None:
-            loop.call_soon_threadsafe(queue.put_nowait, event)
+            loop.call_soon_threadsafe(publish, event)
 
         def work() -> None:
             try:
@@ -791,6 +804,27 @@ def create_app(
     def index() -> HTMLResponse:
         return page("index.html")
 
+    @app.get("/api/chat/live")
+    async def chat_live(start: int = Query(0, ge=0, alias="from")) -> StreamingResponse:
+        """The events of the answer in progress, from number `from` on.
+
+        The page the user was sent to in the middle of an answer reads the
+        rest here (same events as /api/chat/stream).
+        """
+        live: LiveAnswer | None = app.state.live
+
+        async def events():
+            if live is None:
+                return
+            async for event in live.follow(start):
+                yield f"data: {json.dumps(event)}\n\n"
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache"},
+        )
+
     # ---------------------------------------------------- Brain (Notion map)
     @app.get("/brain")
     def brain_page() -> HTMLResponse:
@@ -829,6 +863,35 @@ def create_app(
         return response
 
     return app
+
+
+class LiveAnswer:
+    """The events of one streamed answer, readable again while it goes on."""
+
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+        self.done = False
+        self._changed = asyncio.Event()
+
+    def add(self, event: dict[str, Any] | None) -> None:
+        """Called on the event loop: None = the answer is over."""
+        if event is None:
+            self.done = True
+        else:
+            self.events.append(event)
+        changed, self._changed = self._changed, asyncio.Event()
+        changed.set()
+
+    async def follow(self, start: int = 0):
+        """Each event from number `start`, waiting for new ones until done."""
+        i = start
+        while True:
+            while i < len(self.events):
+                yield self.events[i]
+                i += 1
+            if self.done:
+                return
+            await self._changed.wait()
 
 
 def prewarm(brain: Any) -> None:

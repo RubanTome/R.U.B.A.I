@@ -202,6 +202,7 @@ class AppControl:
         self._lock = threading.Lock()
         # State of the answer being written: see begin() and finish().
         self.ui: list[dict[str, Any]] = []
+        self._on_command: Callable[[dict[str, Any]], None] | None = None
         self.conversation_id: int | None = None
         self.screen = ""
         self._later: list[Callable[[], Any]] = []
@@ -216,10 +217,20 @@ class AppControl:
         }
 
     # -------------------------------------------------------- one answer
-    def begin(self, conversation_id: int | None = None, screen: str = "") -> None:
-        """Called before the AI answers: a clean list of UI commands."""
+    def begin(
+        self,
+        conversation_id: int | None = None,
+        screen: str = "",
+        on_command: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        """Called before the AI answers: a clean list of UI commands.
+
+        on_command, if given, gets each UI command as soon as a tool asks for
+        it, so the page can act while the answer is still being said.
+        """
         with self._lock:
             self.ui = []
+            self._on_command = on_command
             self._later = []
             self.conversation_id = conversation_id
             self.screen = screen or ""
@@ -229,6 +240,7 @@ class AppControl:
         with self._lock:
             ui, later = self.ui, self._later
             self.ui, self._later = [], []
+            self._on_command = None
         for action in later:
             action()
         return ui
@@ -246,6 +258,9 @@ class AppControl:
     def _push(self, **command: Any) -> None:
         with self._lock:
             self.ui.append(command)
+            listener = self._on_command
+        if listener:
+            listener(dict(command))
 
     def _on_brain_page(self) -> bool:
         return "page=brain" in self.screen
@@ -346,9 +361,7 @@ class AppControl:
         panels = {"settings": "settings", "conversations": "library",
                   "exchanges": "transcript", "close": None}  # fmt: skip
         if to not in panels:
-            return (
-                "Use one of: voice, brain, agent, settings, conversations, exchanges, close."
-            )
+            return "Use one of: voice, brain, agent, settings, conversations, exchanges, close."
         self._push(do="panel", name=panels[to])
         return "Done."
 

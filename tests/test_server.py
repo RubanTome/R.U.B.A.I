@@ -328,3 +328,48 @@ def test_prewarm_uses_the_model_picked_in_the_app(monkeypatch):
     server.prewarm(brain)
     assert done.wait(5)
     assert brain.model_at_start == "haiku"
+
+
+def test_app_commands_are_streamed_and_can_be_followed(fake_client):
+    from tests.conftest import tool_use_block
+
+    client, _ = make_client(
+        fake_client,
+        response([tool_use_block("app_go", {"to": "brain"})], stop_reason="tool_use"),
+        response([text_block("Voilà.")]),
+    )
+    events = read_events(
+        client.post("/api/chat/stream", json={"text": "Va dans Brain"})
+    )
+    ui = [i for i, e in enumerate(events) if e["type"] == "ui"]
+    assert events[ui[0]]["command"] == {"do": "navigate", "to": "/brain"}
+    assert events[-1]["type"] == "done"
+    assert ui[0] < len(events) - 1  # before the answer is over
+    # The Brain page reads the rest of the answer after that command.
+    rest = read_events(client.get(f"/api/chat/live?from={ui[0] + 1}"))
+    assert rest == events[ui[0] + 1 :]
+    assert rest[-1]["reply"] == "Voilà."
+
+
+def test_a_live_answer_can_be_followed_while_it_goes_on():
+    import asyncio
+
+    from rubai.server import LiveAnswer
+
+    async def scenario():
+        live = LiveAnswer()
+        live.add({"n": 1})
+        seen = []
+
+        async def reader():
+            async for event in live.follow(0):
+                seen.append(event["n"])
+
+        task = asyncio.create_task(reader())
+        await asyncio.sleep(0.01)
+        live.add({"n": 2})
+        live.add(None)
+        await asyncio.wait_for(task, 1)
+        return seen
+
+    assert asyncio.run(scenario()) == [1, 2]
