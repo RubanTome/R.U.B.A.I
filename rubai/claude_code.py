@@ -425,6 +425,12 @@ class ClaudeCodeBrain:
             # No extended thinking: fewer output tokens, faster answers.
             env["CLAUDE_CODE_DISABLE_THINKING"] = "1"
             env["MAX_THINKING_TOKENS"] = "0"
+            # Those only stop Claude Code from asking for thinking; recent
+            # models (Haiku 5.5) then think on their own ("adaptive"), which
+            # cost ~2 s before the first word. Say "no thinking" explicitly.
+            env["CLAUDE_CODE_EXTRA_BODY"] = json.dumps(
+                {"thinking": {"type": "disabled"}}
+            )
         if calendar_only:
             env["ENABLE_TOOL_SEARCH"] = "false"
         return args, env
