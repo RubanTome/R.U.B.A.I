@@ -248,6 +248,17 @@ Deleting waits for your "yes". The token meter in the bottom-left corner of
 every page shows what each answer costs. How it works and the list of tools:
 [docs/VOICE_CONTROL.md](docs/VOICE_CONTROL.md).
 
+## R.U.B.A.I uses your computer
+
+"Ouvre Spotify et mets Daft Punk", "monte le son", "ouvre mes
+téléchargements", "trouve mon CV et lis-le-moi": R.U.B.A.I opens apps,
+websites, files and folders, plays music, uses the media keys, switches
+windows and finds and reads your files. Typing, closing apps and shell
+commands wait for your "yes"; secret files (keys, `.env`, passwords) are never
+read. When R.U.B.A.I runs on a server, a small PC agent on your laptop links
+it to the server securely. Setup, Spotify and the list of tools:
+[docs/PC_CONTROL.md](docs/PC_CONTROL.md).
+
 ## Usage
 
 The home page is only the voice assistant: the emblem in the middle. Everything

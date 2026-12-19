@@ -54,6 +54,12 @@ rubai/
                    the brain's context from one conversation to another
   app_control.py   the app tools the AI uses to drive the app (find and open a
                    note, change voice or model, conversations...)
+  pc_control.py    controls the computer: apps, media keys, keyboard,
+                   windows, files, commands (see docs/PC_CONTROL.md)
+  pc_tools.py      the pc_* tools' work, on the controlled computer
+  pc_link.py       where pc_* tools run: here, or on the linked PC
+  pc_agent.py      the PC agent: links a laptop to a R.U.B.A.I server
+  spotify.py       Spotify search and playback (Web API, PKCE sign-in)
   stt.py           local speech-to-text (Whisper)
   tts.py           natural voices (edge-tts)
   notion_graph.py  the Brain: reads Notion (pages, mentions, relations) into
@@ -62,6 +68,7 @@ rubai/
     __init__.py    the registry (@skill)
     app.py         the app tools, for every brain (see docs/VOICE_CONTROL.md)
     clock.py       example: current date and time
+    pc.py          the computer tools (pc_open, pc_play_music, pc_run...)
     mcp_server.py  serves the skills to Claude Code over MCP
 web/               the interface (index.html, style.css, app.js)
   brain.*          the Brain section: 3D map of the Notion notes (three.js)
