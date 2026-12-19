@@ -783,6 +783,21 @@ def create_app(
             raise HTTPException(400, str(e)) from e
 
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+    @app.middleware("http")
+    async def always_fresh_pages(request: Request, call_next):
+        """The browser checks the page and its scripts at each load.
+
+        Without it, after a `git pull` the browser can keep running the old
+        app.js for a while. The check is a tiny "not modified" answer when
+        nothing changed.
+        """
+        response = await call_next(request)
+        path = request.url.path
+        if not path.startswith("/api/") and "cache-control" not in response.headers:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     return app
 
 
