@@ -31,7 +31,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, app_control, providers, skills
+from . import __version__, app_control, livekit_call, providers, skills
 from .brain import MODEL_CHOICES, BrainError, create_brain, model_list
 from .config import settings
 from .conversations import (
@@ -117,6 +117,10 @@ class TranscribeResponse(BaseModel):
     skipped: bool = False
 
 
+class CallRequest(BaseModel):
+    voice: str | None = Field(None, max_length=80)
+
+
 class SpeakRequest(BaseModel):
     text: str = Field(..., max_length=5000)
     voice: str | None = None
@@ -191,6 +195,7 @@ def create_app(
             "stt": settings.stt,
             "whisper_model": app.state.transcriber.model_size,
             "whisper_ready": app.state.transcriber.ready,
+            "livekit": livekit_call.enabled(),
             "voices": voices_for(),
             "default_voice": default_voice(),
             "skills": [s.name for s in skills.all_skills()],
@@ -327,6 +332,17 @@ def create_app(
         except SpeechError as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
         return Response(content=audio, media_type="audio/mpeg")
+
+    @app.post("/api/livekit/token")
+    def livekit_token(req: CallRequest) -> dict:
+        """Join a voice call with R.U.B.A.I over LiveKit (docs/LIVEKIT.md)."""
+        voice = req.voice or default_voice()
+        if not is_known_voice(voice):
+            raise HTTPException(status_code=400, detail=f"Unknown voice {voice!r}.")
+        try:
+            return livekit_call.new_call(voice)
+        except livekit_call.CallUnavailable as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e
 
     @app.post("/api/reset")
     def reset() -> dict:
