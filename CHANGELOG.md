@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.1](https://github.com/RubanTome/R.U.B.A.I/compare/rubai-v0.3.0...rubai-v0.3.1) (2026-12-19)
+
+
+### 🐛 Bug Fixes
+
+* **call:** load the Silero plugin on the main thread (Windows) ([#41](https://github.com/RubanTome/R.U.B.A.I/issues/41)) ([3535629](https://github.com/RubanTome/R.U.B.A.I/commit/353562993c357ed7c279391523d202b58c51da06))
+* **web:** make the browser check for new scripts after an update ([#45](https://github.com/RubanTome/R.U.B.A.I/issues/45)) ([7b5908d](https://github.com/RubanTome/R.U.B.A.I/commit/7b5908d65191453fca0640090fc1f5f8837b28d7))
+* **web:** version script URLs so an update never mixes old and new files ([#46](https://github.com/RubanTome/R.U.B.A.I/issues/46)) ([6d468e3](https://github.com/RubanTome/R.U.B.A.I/commit/6d468e300f1ea23631add694bd69035c6257d719))
+
+
+### ⚡ Performance
+
+* **voice:** say a quick acknowledgment while the answer is coming ([#44](https://github.com/RubanTome/R.U.B.A.I/issues/44)) ([62d441e](https://github.com/RubanTome/R.U.B.A.I/commit/62d441e7c84a2a4b85ad606d9b5ec8cd0a568207))
+* **voice:** show the response time and start speaking sooner ([#42](https://github.com/RubanTome/R.U.B.A.I/issues/42)) ([88d22e7](https://github.com/RubanTome/R.U.B.A.I/commit/88d22e7c68a877eb42efd407669a8c81902445f2))
+
+
+### 📝 Documentation
+
+* host R.U.B.A.I on a NetBird network with HTTPS ([#40](https://github.com/RubanTome/R.U.B.A.I/issues/40)) ([fffa8be](https://github.com/RubanTome/R.U.B.A.I/commit/fffa8be898ee68a6304078a39275e6ef82b76717))
+
 ## [0.3.0](https://github.com/RubanTome/R.U.B.A.I/compare/rubai-v0.2.0...rubai-v0.3.0) (2026-12-19)
 
 
