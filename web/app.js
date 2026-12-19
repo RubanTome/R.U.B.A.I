@@ -49,7 +49,10 @@
   let state = "idle"; // idle | listening | transcribing | thinking | speaking
 
   function setState(next, message) {
+    const before = state;
     state = next;
+    if (next === "speaking" && before !== "speaking") startBargeIn();
+    else if (before === "speaking" && next !== "speaking") stopBargeIn();
     core.dataset.state = next;
     const labels = {
       idle: IDLE_HINT,
@@ -496,6 +499,98 @@
     return localStorage.getItem("rubai.cue") === "on";
   }
 
+  // ------------------------------------------------- interrupting it
+  // While R.U.B.A.I speaks, the browser keeps listening. As soon as it hears
+  // words that are not the ones R.U.B.A.I is saying (its own voice coming
+  // back through the microphone), it stops talking and listens to you; your
+  // sentence is sent after a short silence. Browser recognition only.
+  const BARGE_MIN_WORDS = 2;
+  const BARGE_SILENCE_MS = 1200;
+  let barge = null; // the recognition listening while R.U.B.A.I speaks
+  let bargeHeard = ""; // what you started to say
+  let answerWords = new Set(); // words of the answer being said
+  let autoSendTimer = 0;
+
+  function bargeInOn() {
+    return localStorage.getItem("rubai.bargeIn") !== "off";
+  }
+
+  const bargeToggle = $("barge-toggle");
+  bargeToggle.checked = bargeInOn();
+  bargeToggle.addEventListener("change", () => {
+    localStorage.setItem("rubai.bargeIn", bargeToggle.checked ? "on" : "off");
+  });
+
+  const wordsOf = (text) =>
+    text
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length > 1);
+
+  function rememberAnswer(text) {
+    for (const w of wordsOf(text)) answerWords.add(w);
+  }
+
+  function startBargeIn() {
+    if (barge || !bargeInOn() || sttMode !== "browser" || !SpeechRecognition) return;
+    bargeHeard = "";
+    const rec = new SpeechRecognition();
+    rec.lang = language;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.onresult = (event) => {
+      let heard = "";
+      for (let i = 0; i < event.results.length; i++) heard += event.results[i][0].transcript + " ";
+      const words = wordsOf(heard);
+      const mine = words.filter((w) => !answerWords.has(w));
+      // Its own voice is heard too: only words it is not saying count.
+      if (mine.length >= BARGE_MIN_WORDS && mine.length * 2 >= words.length) {
+        bargeHeard = heard.trim();
+        rec.onresult = null;
+        rec.abort(); // onend below takes over
+      }
+    };
+    rec.onerror = () => {};
+    rec.onend = () => {
+      if (barge === rec) barge = null;
+      if (!bargeHeard) return;
+      const heard = bargeHeard;
+      bargeHeard = "";
+      // You talked over it: it stops and listens, then answers.
+      stopSpeaking();
+      startListening();
+      finalText = heard + " ";
+      liveEl.textContent = heard;
+      autoSendSoon();
+    };
+    barge = rec;
+    try {
+      rec.start();
+    } catch (_) {
+      barge = null;
+    }
+  }
+
+  function stopBargeIn() {
+    const rec = barge;
+    barge = null;
+    if (rec && !bargeHeard) {
+      rec.onresult = null;
+      rec.abort();
+    }
+  }
+
+  // After an interruption, no key to press: the sentence goes after a pause.
+  function autoSendSoon() {
+    clearTimeout(autoSendTimer);
+    autoSendTimer = setTimeout(() => {
+      autoSendTimer = 0;
+      if (state === "listening") stopListening();
+    }, BARGE_SILENCE_MS);
+  }
+
   const cueToggle = $("cue-toggle");
   cueToggle.checked = cueOn();
   cueToggle.addEventListener("change", () => {
@@ -572,6 +667,7 @@
     }
     addMessage("user", text);
     lastReplyEl.hidden = true;
+    answerWords = new Set();
     setState("thinking");
     showTokens({ input: 0, cache_read: 0, cache_write: 0, output: 0, total: 0 }, null, true, 0);
     const askedIn = conversationId;
@@ -597,6 +693,7 @@
         if (left) return;
         if (event.type === "usage") showTokens(event.usage, null, true, event.steps);
         else if (event.type === "text") {
+          rememberAnswer(event.text);
           if (!timing.firstWord) timing.firstWord = performance.now();
           if (speaker) speaker.feed(event.text);
         } else if (event.type === "ui") {
@@ -627,6 +724,7 @@
         return;
       }
       if (!timing.firstWord) timing.firstWord = performance.now();
+      rememberAnswer(data.reply);
       speak(data.reply, () => reportTiming(timing));
     } catch (err) {
       clearTimeout(cueTimer);
@@ -1303,6 +1401,7 @@
         else interimText += r[0].transcript;
       }
       liveEl.textContent = (finalText + interimText).trim();
+      if (autoSendTimer) autoSendSoon(); // still talking after an interruption
     };
 
     recognition.onerror = (event) => {
@@ -1374,6 +1473,8 @@
   // ------------------------------------------------ start / stop talking
   function startListening() {
     if (state !== "idle" && state !== "speaking") return;
+    clearTimeout(autoSendTimer);
+    autoSendTimer = 0;
     stopSpeaking(); // talking to R.U.B.A.I interrupts its voice
     ensureAudio();
     if (sttMode === "browser") openMeterStream();
@@ -1398,6 +1499,8 @@
   const STOP_GRACE_MS = 350;
 
   function stopListening() {
+    clearTimeout(autoSendTimer);
+    autoSendTimer = 0;
     if (state !== "listening") return;
     wantListening = false;
     heardAt = performance.now();
