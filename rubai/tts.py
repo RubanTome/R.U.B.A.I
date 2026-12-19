@@ -14,6 +14,7 @@ the open source edge-tts package.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -89,8 +90,17 @@ def is_known_voice(voice: str) -> bool:
     return any(voice == v for group in VOICES.values() for v, _, _ in group)
 
 
+# The voice service usually sends the first audio in ~0.7 s, but sometimes
+# takes 2-3 s. If nothing came after this long, a second identical request
+# is sent and whichever answers first is played.
+HEDGE_SECONDS = 0.9
+
+
 async def stream_speech(
-    text: str, voice: str, communicate: Any = None
+    text: str,
+    voice: str,
+    communicate: Any = None,
+    hedge_after: float | None = HEDGE_SECONDS,
 ) -> AsyncIterator[bytes]:
     """MP3 audio of `text` spoken by `voice`, piece by piece as it is made.
 
@@ -98,9 +108,55 @@ async def stream_speech(
     sentence is still being generated.
     """
     text = text.strip()[:MAX_TEXT_CHARS]
-    base, rate, pitch = STYLES.get(voice, (voice, DEFAULT_RATE, DEFAULT_PITCH))
     if not text:
         raise SpeechError("Nothing to say.")
+    racers: dict[asyncio.Task, AsyncIterator[bytes]] = {}
+
+    def start() -> None:
+        pieces = _stream_once(text, voice, communicate)
+        racers[asyncio.ensure_future(anext(pieces))] = pieces
+
+    start()
+    pending = set(racers)
+    if hedge_after is not None:
+        done, _ = await asyncio.wait(pending, timeout=hedge_after)
+        if not done:
+            start()  # slow start: ask a second time, keep the fastest
+        pending = set(racers)
+    winner = None
+    error: BaseException | None = None
+    while pending and winner is None:
+        done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            if task.exception() is None and winner is None:
+                winner = task
+            elif task.exception() is not None:
+                error = task.exception()
+    for task in racers:
+        if task is not winner:
+            task.cancel()
+            asyncio.ensure_future(_close(racers[task]))
+    if winner is None:
+        if isinstance(error, SpeechError):
+            raise error
+        raise SpeechError("Neural voice returned no audio.")
+    yield winner.result()
+    async for piece in racers[winner]:
+        yield piece
+
+
+async def _close(pieces: Any) -> None:
+    try:
+        await pieces.aclose()
+    except Exception:  # noqa: BLE001 - a request we gave up on
+        pass
+
+
+async def _stream_once(
+    text: str, voice: str, communicate: Any = None
+) -> AsyncIterator[bytes]:
+    """One request to the voice service."""
+    base, rate, pitch = STYLES.get(voice, (voice, DEFAULT_RATE, DEFAULT_PITCH))
     if communicate is None:
         import edge_tts
 

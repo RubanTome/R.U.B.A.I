@@ -81,3 +81,45 @@ def test_streamed_voice_errors():
         asyncio.run(collect("Bonjour", BrokenCommunicate))
     with pytest.raises(tts.SpeechError):
         asyncio.run(collect("  ", FakeCommunicate))
+
+
+def test_a_slow_voice_service_is_asked_a_second_time():
+    delays = [5.0, 0.0]  # the first request hangs, the second is quick
+    calls = []
+
+    class Slow:
+        def __init__(self, text, voice, rate, pitch):
+            self.delay = delays[len(calls)]
+            calls.append(text)
+
+        async def stream(self):
+            await asyncio.sleep(self.delay)
+            yield {"type": "audio", "data": f"audio{len(calls)}".encode()}
+            yield {"type": "audio", "data": b"-end"}
+
+    async def collect():
+        start = asyncio.get_running_loop().time()
+        pieces = [p async for p in tts.stream_speech("Bonjour", "x", Slow, 0.05)]
+        return pieces, asyncio.get_running_loop().time() - start
+
+    pieces, took = asyncio.run(collect())
+    assert len(calls) == 2
+    assert b"".join(pieces).endswith(b"-end")
+    assert took < 1
+
+
+def test_a_quick_voice_service_is_asked_once():
+    calls = []
+
+    class Quick:
+        def __init__(self, *args, **kwargs):
+            calls.append(1)
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"a"}
+
+    async def collect():
+        return [p async for p in tts.stream_speech("Bonjour", "x", Quick, 0.5)]
+
+    assert asyncio.run(collect()) == [b"a"]
+    assert len(calls) == 1
