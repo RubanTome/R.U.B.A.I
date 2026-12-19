@@ -134,15 +134,26 @@
     setState("thinking");
     show(text, "Thinking…", true);
     const screen = window.rubaiBrain?.state?.() || "page=brain";
-    const done = await Rubai.chat(text, { screen }).catch((err) => ({ type: "error", detail: err.message }));
+    // Said while it is written, and the app commands run at once (the note
+    // shows up while R.U.B.A.I talks).
+    const speaker = Rubai.readAloud() ? Rubai.liveSay() : null;
+    const done = await Rubai.chat(text, { screen }, { speaker, handlers, home: "/" }).catch((err) => ({
+      type: "error",
+      detail: err.message,
+    }));
     setState("idle");
+    if (done.left) return;
     if (done.type !== "done") {
+      if (speaker) speaker.stop();
       show(done.detail || "Something went wrong.");
       return;
     }
     show(done.reply, text);
-    if (!Rubai.run(done.ui, done.reply, handlers, "/") && localStorage.getItem("rubai.readAloud") !== "off") {
-      Rubai.speak(done.reply);
+    if (!speaker) return;
+    if (speaker.started) speaker.finish();
+    else {
+      speaker.stop();
+      Rubai.speak(done.reply); // a brain that doesn't stream its text
     }
   }
 
@@ -162,9 +173,14 @@
   // A command started on the Voice page that lands here ("find Lab 7").
   // brain.js (a module) has run by DOMContentLoaded.
   document.addEventListener("DOMContentLoaded", () =>
-    Rubai.resume(handlers, "/", (reply) => {
-      show(reply);
-      Rubai.speak(reply);
-    }),
+    Rubai.resume(
+      handlers,
+      "/",
+      (reply) => {
+        show(reply);
+        Rubai.speak(reply);
+      },
+      (reply) => show(reply),
+    ),
   );
 })();

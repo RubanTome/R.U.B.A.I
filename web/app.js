@@ -590,14 +590,28 @@
         const data = await res.json().catch(() => ({}));
         throw new Error(data.detail || `Server error (${res.status})`);
       }
+      let count = 0;
+      let left = false;
       const data = await readEvents(res, (event) => {
+        count += 1;
+        if (left) return;
         if (event.type === "usage") showTokens(event.usage, null, true, event.steps);
         else if (event.type === "text") {
           if (!timing.firstWord) timing.firstWord = performance.now();
           if (speaker) speaker.feed(event.text);
+        } else if (event.type === "ui") {
+          // Act now, while the answer is still being said. If it takes us to
+          // the Brain page, that page says the rest of the answer.
+          if (leavesPage([event.command])) {
+            left = true;
+            clearTimeout(cueTimer);
+            stopSpeaking();
+          }
+          Rubai.run([event.command], "", uiHandlers, "/", count);
         }
       });
       clearTimeout(cueTimer);
+      if (left) return;
       if (data.type === "error") throw new Error(data.detail || "Unknown error");
       showTokens(data.usage, data.session_usage, false, data.steps);
       if (askedIn === conversationId) {
@@ -607,21 +621,11 @@
       }
       if (data.model) $("model").textContent = data.model;
       if (askedIn !== null) refreshLibrary();
-      // App commands ("open the brain on Lab 7", "switch to Haiku"...): when
-      // the page changes, the next page says the reply.
+      // The app commands already ran while the answer came in.
       if (speaker && speaker.started) {
-        // Already being said: let it end before leaving the page, and the
-        // next page doesn't say it again.
-        if (leavesPage(data.ui)) {
-          await speaker.finish();
-          Rubai.run(data.ui, "", uiHandlers, "/");
-        } else {
-          Rubai.run(data.ui, data.reply, uiHandlers, "/");
-          speaker.finish();
-        }
+        speaker.finish();
         return;
       }
-      if (Rubai.run(data.ui, data.reply, uiHandlers, "/")) return;
       if (!timing.firstWord) timing.firstWord = performance.now();
       speak(data.reply, () => reportTiming(timing));
     } catch (err) {
@@ -1579,11 +1583,19 @@
       if (!h.ready && h.setup_hint) showBanner(escapeHtml(h.setup_hint));
       prepareCues();
       // A command started on the Brain page that this page finishes.
-      Rubai.resume(uiHandlers, "/", (reply) => {
+      const showReply = (reply) => {
         lastReplyEl.textContent = reply;
         lastReplyEl.hidden = false;
-        speak(reply);
-      });
+      };
+      Rubai.resume(
+        uiHandlers,
+        "/",
+        (reply) => {
+          showReply(reply);
+          speak(reply);
+        },
+        showReply,
+      );
     })
     .catch(() => showBanner("The R.U.B.A.I server is not responding."));
 
