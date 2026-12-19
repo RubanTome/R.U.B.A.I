@@ -94,8 +94,20 @@ class Settings:
     # question starts a new conversation: every step re-reads the whole
     # history. 0 = never.
     session_max_tokens: int = int(os.getenv("RUBAI_SESSION_MAX_TOKENS", "25000") or 0)
+    # Where the AI controls a computer (open apps and sites, play music, media
+    # keys, find and read files; typing, closing apps and commands wait for
+    # your "yes"). See docs/PC_CONTROL.md.
+    #   auto (default) = the PC linked with the PC agent, else this computer
+    #   local          = this computer
+    #   remote         = only the linked PC (R.U.B.A.I runs on a server)
+    #   off            = no pc_* tools at all
+    pc_control_mode: str = os.getenv("RUBAI_PC_CONTROL", "auto").strip().lower()
     host: str = os.getenv("RUBAI_HOST", "127.0.0.1")
     port: int = int(os.getenv("RUBAI_PORT", "8000"))
+
+    @property
+    def pc_control(self) -> bool:
+        return self.pc_control_mode not in {"off", "false", "no", "0"}
 
     @property
     def api_key_present(self) -> bool:
