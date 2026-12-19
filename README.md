@@ -276,6 +276,9 @@ glowing points on every finger, right in the browser.
   hold still: a chat window with R.U.B.A.I opens right there.
 - **Point** at a window with one finger and rest a moment: it follows your
   finger like on a touch screen. Open or close your hand to let it go.
+- **Click** any button or link of the app the same way: point and rest. Hand
+  control then follows you on every page, the camera in a corner, and a
+  button puts the app in full screen.
 - The camera image never leaves your computer and the gestures cost no token:
   only the messages you type reach the AI. Details: [docs/VISION.md](docs/VISION.md).
 

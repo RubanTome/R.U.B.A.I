@@ -9,6 +9,21 @@ The **Vision** page (`/vision`) lets you drive R.U.B.A.I with your hands.
 | **Frame**: both hands in an L (thumb and index out, other fingers folded), at opposite corners of a rectangle, held still for about 0.6 s | A chat window opens in that rectangle |
 | **Point**: one index finger out, resting on a window for about 0.4 s | The window is grabbed and follows your finger |
 | **Open or close the hand** (or take it out of view) | The window is let go |
+| **Point** at any button, link or field of the app and rest about 0.75 s (the ring fills, the target is outlined in green) | It is clicked (a text field gets the focus) |
+
+## Hand control on every page
+
+Once started from Vision, hand control follows you on the Voice, Brain and
+Agent pages (for this browser tab): the camera shrinks to a small window in a
+corner, with your hands drawn on it, and your index finger moves a cursor over
+the whole app. The corner window has three buttons: move it to another corner
+(remembered), full screen, and stop. On Vision, **Mini camera** gives the same
+small window there too.
+
+**Full screen**: the button in the Vision bar or in the corner window. Browsers
+only allow full screen from a real click or key press, so use the mouse or
+press **F11**; a finger click shows that hint. Full screen also ends when you
+change page (a browser rule): F11 keeps it.
 
 The mouse works too: drag a window by its title bar, and **+ Chat** opens a
 window without the gesture. Each window is its own conversation, saved in the
@@ -16,9 +31,11 @@ Conversations panel of the Voice page. Answers are read aloud when the voice is 
 
 ## How it works
 
-- `web/vision.js` opens the camera and runs MediaPipe's **Hand Landmarker**
-  (21 points per hand, up to two hands) on every video frame, in the browser
-  (WebAssembly, on the GPU when it can).
+- `web/hands.js`, loaded on every page, opens the camera and runs MediaPipe's
+  **Hand Landmarker** (21 points per hand, up to two hands) on every video
+  frame, in the browser (WebAssembly, on the GPU when it can). It draws the
+  cursor and the corner camera and clicks what the finger rests on.
+- `web/vision.js` is the Vision page: the big camera view and the chat windows.
 - `web/vision-gestures.js` turns those points into gestures. It is pure logic
   (no DOM, no camera), so the thresholds are easy to tune: see `DEFAULTS` at
   the top of the file.
