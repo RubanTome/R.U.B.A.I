@@ -1,0 +1,6 @@
+# Optional: the LiveKit "call" mode (talk to R.U.B.A.I from anywhere, see
+# docs/LIVEKIT.md). Not needed for the Voice page.
+-r requirements.txt
+livekit-agents>=1.9,<2
+livekit-plugins-silero>=1.9,<2
+livekit-api>=1.0

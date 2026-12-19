@@ -49,11 +49,19 @@ class Settings:
     # Optional hint sentence for Whisper (names and words you use often).
     whisper_prompt: str = os.getenv("RUBAI_WHISPER_PROMPT", "").strip()
     # Default voice that reads answers: a neural voice id such as
-    # fr-FR-DeniseNeural or fr-FR-HenriNeural. Empty = first voice of the
-    # language. The voice can also be picked in the app.
+    # rubai-jarvis-fr or fr-FR-HenriNeural. Empty = first voice of the
+    # language (the Jarvis style voice). It can also be picked in the app.
     tts_voice: str = os.getenv("RUBAI_TTS_VOICE", "").strip()
     # Language used for speech recognition and the spoken voice (BCP 47 tag).
     language: str = os.getenv("RUBAI_LANGUAGE", "fr-FR")
+    # Keep Claude Code running between questions (no start-up time before
+    # each answer, see warm_claude.py). 0 = start it for every question.
+    warm_claude: bool = os.getenv("RUBAI_WARM_CLAUDE", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+        "off",
+    )
     # After this many minutes without a question, the next one starts a new
     # conversation: a long history is re-read by Claude at every answer.
     # 0 = never.
@@ -89,8 +97,20 @@ class Settings:
     # question starts a new conversation: every step re-reads the whole
     # history. 0 = never.
     session_max_tokens: int = int(os.getenv("RUBAI_SESSION_MAX_TOKENS", "25000") or 0)
+    # Where the AI controls a computer (open apps and sites, play music, media
+    # keys, find and read files; typing, closing apps and commands wait for
+    # your "yes"). See docs/PC_CONTROL.md.
+    #   auto (default) = the PC linked with the PC agent, else this computer
+    #   local          = this computer
+    #   remote         = only the linked PC (R.U.B.A.I runs on a server)
+    #   off            = no pc_* tools at all
+    pc_control_mode: str = os.getenv("RUBAI_PC_CONTROL", "auto").strip().lower()
     host: str = os.getenv("RUBAI_HOST", "127.0.0.1")
     port: int = int(os.getenv("RUBAI_PORT", "8000"))
+
+    @property
+    def pc_control(self) -> bool:
+        return self.pc_control_mode not in {"off", "false", "no", "0"}
 
     @property
     def api_key_present(self) -> bool:
@@ -110,6 +130,26 @@ class Settings:
         return (
             os.getenv("RUBAI_NOTION_TOKEN") or os.getenv("NOTION_TOKEN") or ""
         ).strip()
+
+    # LiveKit "call" mode (optional, see docs/LIVEKIT.md). The standard
+    # LiveKit variables, shared with the voice agent (rubai/voice_agent.py).
+    @property
+    def livekit_url(self) -> str:
+        return os.getenv("LIVEKIT_URL", "").strip()
+
+    @property
+    def livekit_public_url(self) -> str:
+        """The LiveKit address your browser uses (often wss://... on a server)."""
+        return os.getenv("RUBAI_LIVEKIT_PUBLIC_URL", "").strip() or self.livekit_url
+
+    @property
+    def livekit_api_key(self) -> str:
+        return os.getenv("LIVEKIT_API_KEY", "").strip()
+
+    @property
+    def livekit_api_secret(self) -> str:
+        # Never logged nor sent to the browser: it signs the call tokens.
+        return os.getenv("LIVEKIT_API_SECRET", "").strip()
 
     @property
     def home(self) -> Path:

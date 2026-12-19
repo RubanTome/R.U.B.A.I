@@ -18,9 +18,27 @@ from typing import Any
 
 from .config import settings
 
+# "Jarvis style" voices: a calm, low, unhurried butler voice made from a
+# stock neural voice with a lower pitch. It is NOT a copy of any actor's
+# voice (cloning a real person's voice is not something we do): it is just
+# the closest free voice in spirit. Each one is (base voice, rate, pitch).
+JARVIS_FR = "rubai-jarvis-fr"
+JARVIS_EN = "rubai-jarvis-en"
+STYLES: dict[str, tuple[str, str, str]] = {
+    # Henri: the deepest, most composed French male voice.
+    JARVIS_FR: ("fr-FR-HenriNeural", "+0%", "-6Hz"),
+    # Ryan: a British male voice, like the films' assistant.
+    JARVIS_EN: ("en-GB-RyanNeural", "+0%", "-6Hz"),
+}
+
+# Plain voices are read a little faster than their natural pace.
+DEFAULT_RATE = "+5%"
+DEFAULT_PITCH = "+0Hz"
+
 # A few of the best voices per language: (voice id, display name, gender).
 VOICES: dict[str, list[tuple[str, str, str]]] = {
     "fr": [
+        (JARVIS_FR, "R.U.B.A.I (Jarvis style)", "male"),
         ("fr-FR-DeniseNeural", "Denise", "female"),
         ("fr-FR-HenriNeural", "Henri", "male"),
         ("fr-FR-VivienneMultilingualNeural", "Vivienne", "female"),
@@ -32,6 +50,7 @@ VOICES: dict[str, list[tuple[str, str, str]]] = {
         ("fr-CH-FabriceNeural", "Fabrice (Switzerland)", "male"),
     ],
     "en": [
+        (JARVIS_EN, "R.U.B.A.I (Jarvis style)", "male"),
         ("en-US-AvaMultilingualNeural", "Ava", "female"),
         ("en-US-AndrewMultilingualNeural", "Andrew", "male"),
         ("en-GB-SoniaNeural", "Sonia (UK)", "female"),
@@ -72,6 +91,7 @@ def is_known_voice(voice: str) -> bool:
 async def synthesize(text: str, voice: str, communicate: Any = None) -> bytes:
     """Return MP3 audio of `text` spoken by `voice`."""
     text = text.strip()[:MAX_TEXT_CHARS]
+    base, rate, pitch = STYLES.get(voice, (voice, DEFAULT_RATE, DEFAULT_PITCH))
     if not text:
         raise SpeechError("Nothing to say.")
     if communicate is None:
@@ -80,7 +100,7 @@ async def synthesize(text: str, voice: str, communicate: Any = None) -> bytes:
         communicate = edge_tts.Communicate
     audio = bytearray()
     try:
-        async for chunk in communicate(text, voice, rate="+5%").stream():
+        async for chunk in communicate(text, base, rate=rate, pitch=pitch).stream():
             if chunk.get("type") == "audio":
                 audio.extend(chunk["data"])
     except Exception as e:  # noqa: BLE001 - network or service errors

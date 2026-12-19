@@ -218,8 +218,9 @@ def test_token_counts_are_streamed_live(tmp_path, monkeypatch):
     brain, runner = make(tmp_path, events, ok("Again"))
     seen = []
     assert brain.ask("Hi", on_event=seen.append) == "Hi"
-    assert [e["usage"]["output"] for e in seen] == [0, 15, 40]
-    assert seen[-1]["usage"]["cache_read"] == 3000
+    usage = [e for e in seen if e["type"] == "usage"]
+    assert [e["usage"]["output"] for e in usage] == [0, 15, 40]
+    assert usage[-1]["usage"]["cache_read"] == 3000
     args = runner.calls[0].args
     assert args[args.index("--output-format") + 1] == "stream-json"
     assert "--include-partial-messages" in args
@@ -235,6 +236,47 @@ def test_token_counts_are_streamed_live(tmp_path, monkeypatch):
     assert brain.session_usage.total == 3102
     brain.reset()
     assert brain.session_usage.total == 0
+
+
+def test_answer_text_is_streamed_for_the_voice(tmp_path):
+    text_block = {"type": "content_block_start", "content_block": {"type": "text"}}
+    tool_block = {"type": "content_block_start", "content_block": {"type": "tool_use"}}
+    events = [
+        stream_event(text_block),
+        stream_event(
+            {
+                "type": "content_block_delta",
+                "delta": {"type": "text_delta", "text": "Je regarde"},
+            }
+        ),
+        stream_event(tool_block),
+        stream_event(
+            {
+                "type": "content_block_delta",
+                "delta": {"type": "input_json_delta", "partial_json": "{}"},
+            }
+        ),
+        stream_event(text_block),
+        stream_event(
+            {
+                "type": "content_block_delta",
+                "delta": {"type": "text_delta", "text": "Tu as "},
+            }
+        ),
+        stream_event(
+            {
+                "type": "content_block_delta",
+                "delta": {"type": "text_delta", "text": "deux mails."},
+            }
+        ),
+        ok("Tu as deux mails."),
+    ]
+    brain, _ = make(tmp_path, events)
+    seen = []
+    assert brain.ask("Mes mails ?", on_event=seen.append) == "Tu as deux mails."
+    text = "".join(e["text"] for e in seen if e["type"] == "text")
+    # The tool input is not spoken, and the text before the tool call ends.
+    assert text == "Je regarde\nTu as deux mails."
 
 
 def test_run_streaming_with_a_real_process(tmp_path):
@@ -428,3 +470,36 @@ def test_routing_can_be_turned_off(tmp_path):
     denied = denied_servers(runner.calls[0])
     assert "Notion" not in denied
     assert "Claude Docs" in denied
+
+
+class WarmFakeRunner(FakeRunner):
+    def __init__(self, *outputs):
+        super().__init__(*outputs)
+        self.prewarmed = []
+        self.closed = False
+
+    def prewarm(self, args, cwd, env):
+        self.prewarmed.append(args)
+
+    def close(self):
+        self.closed = True
+
+
+def test_next_question_is_prepared_in_advance(tmp_path):
+    runner = WarmFakeRunner(ok("One"), ok("Two"))
+    brain = ClaudeCodeBrain(executable="claude", workdir=tmp_path, runner=runner)
+    brain.prewarm()
+    # The process started in advance has the command line of the question.
+    brain.ask("hello")
+    assert runner.prewarmed[-1] == runner.calls[0].args
+    # A new conversation: prepared without --resume, with the model in use.
+    brain.ask("again", model="haiku")
+    brain.reset()
+    assert "--resume" not in runner.prewarmed[-1]
+    assert runner.prewarmed[-1][runner.prewarmed[-1].index("--model") + 1] == "haiku"
+    # A saved conversation: prepared with its session.
+    brain.import_state({"session_id": "sess-9"})
+    args = runner.prewarmed[-1]
+    assert args[args.index("--resume") + 1] == "sess-9"
+    brain.close()
+    assert runner.closed

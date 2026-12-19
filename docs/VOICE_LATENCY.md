@@ -1,0 +1,74 @@
+# Voice latency
+
+How long R.U.B.A.I takes between the end of your sentence and the first word
+it says, where that time goes, and what was done about it.
+
+## Where the time goes
+
+```
+ you stop talking ─► text (STT) ─► brain writes the answer ─► voice (TTS) ─► first word
+```
+
+| Step | Before | Now |
+|---|---|---|
+| Speech to text | Browser (Web Speech): near instant. Whisper: ~0.5–2 s on a CPU. | Same. |
+| Brain | `claude -p` starts, then Claude writes the **whole** answer. | Same, but its words are streamed to the page as they are written. |
+| Voice | Starts only once the whole answer is written, then waits for the first sentence's audio. | The **first sentence** is sent to the voice as soon as it is complete; the next ones are generated while it plays. |
+
+For a three sentence answer, the voice used to start after the full answer
+(often 3–6 s). It now starts after the first sentence plus about half a
+second of audio generation. No extra tokens: it is the same answer, only
+spoken earlier.
+
+## How it works
+
+- `rubai/claude_code.py` reads Claude Code's `stream-json` events (already
+  used for the live token meter) and sends every `text_delta` as a
+  `{"type": "text", "text": "..."}` event. Text written before a tool call
+  ("Let me check your calendar…") is spoken too, like a human would.
+- `web/app.js` (`liveSpeaker`) cuts the stream into sentences (after
+  `. ! ? … ; :` and line breaks; the opening is also cut at a comma when it is
+  long), strips Markdown, asks `/api/speak` for each sentence in parallel and
+  plays them in order. Pressing Space or Esc stops it as before.
+- Brains that don't stream yet (Claude API, Ollama, OpenAI-compatible) work as
+  before: the answer is spoken when it is complete.
+
+## Claude Code kept running
+
+Before each answer, `claude -p` had to start: Node.js, settings, MCP servers.
+Measured here: about 1.9 s per question before Claude even sees it (often
+more on Windows). R.U.B.A.I now keeps Claude Code open between questions in
+stream-json mode (`rubai/warm_claude.py`) and starts it in advance when the
+server starts, after a reset or when you open a conversation. Measured: that
+wait drops to about 0.05 s. A new process is only started when the command
+line must change: another model, or a connector this conversation didn't use
+yet (Notion, Gmail...). `RUBAI_WARM_CLAUDE=0` goes back to one process per
+question.
+
+## LiveKit
+
+[LiveKit](https://livekit.io) is an open source WebRTC server plus an
+"Agents" framework that runs the STT → LLM → TTS pipeline with streaming,
+voice activity detection and interruptions. It is what ChatGPT's voice mode
+uses to carry audio between your phone and OpenAI's servers.
+
+On one laptop it would not make answers faster: its speed comes from
+streaming, done above without it, and WebRTC only helps when the audio
+crosses the Internet. It is now available as the optional **call mode**, for
+a R.U.B.A.I running on a server: see [LIVEKIT.md](LIVEKIT.md). Tokens are the
+same in both modes: they depend on the brain and the prompt, not on how audio
+travels.
+
+## The voice
+
+The default voice is now "R.U.B.A.I (Jarvis style)" (`rubai-jarvis-fr`, and
+`rubai-jarvis-en` in English): Microsoft's Henri (French) or Ryan (British)
+neural voice, slightly lower, for a calm butler tone. It is **not** a copy of
+the films' actor or his French dub: cloning a real person's voice without
+their consent is not something this project does. Any other voice can still
+be picked in Settings → Voice.
+
+## Next steps
+
+- Stream the answers of the other brains too.
+- Stream each sentence's audio (play the MP3 while it is generated).

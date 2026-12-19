@@ -22,18 +22,44 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import logging
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi import (
+    FastAPI,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Request,
+    UploadFile,
+    WebSocket,
+)
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, app_control, plugins, providers, skills
+from . import (
+    __version__,
+    app_control,
+    livekit_call,
+    pc_link,
+    plugins,
+    providers,
+    skills,
+    spotify,
+)
 from .brain import MODEL_CHOICES, BrainError, create_brain, model_list
 from .config import settings
 from .conversations import (
@@ -164,6 +190,10 @@ class TranscribeResponse(BaseModel):
     skipped: bool = False
 
 
+class CallRequest(BaseModel):
+    voice: str | None = Field(None, max_length=80)
+
+
 class SpeakRequest(BaseModel):
     text: str = Field(..., max_length=5000)
     voice: str | None = None
@@ -182,10 +212,15 @@ def create_app(
         # is not slow ("auto" may need it in browsers without speech recognition).
         if settings.stt in ("local", "auto"):
             app.state.transcriber.preload_in_background()
+        # Claude Code starts now, not when you ask the first question.
+        prewarm(app.state.brain)
         # Start the plugins in the background (npx can take a few seconds).
         app.state.plugins.start()
         yield
         app.state.plugins.close()
+        close = getattr(app.state.brain, "close", None)
+        if close:
+            close()
 
     app = FastAPI(title="R.U.B.A.I", version=__version__, lifespan=lifespan)
     app.state.brain = brain or create_brain()
@@ -200,8 +235,12 @@ def create_app(
     def switch_provider(provider_id: str) -> None:
         if getattr(app.state.brain, "provider", None) != provider_id:
             with app.state.contexts.lock:
+                old = app.state.brain
                 app.state.brain = providers.create_provider(provider_id)
                 app.state.contexts.new_brain()
+                if getattr(old, "close", None):
+                    old.close()
+            prewarm(app.state.brain)
         providers.save_provider(provider_id)
 
     app.state.control = app_control.AppControl(
@@ -216,6 +255,11 @@ def create_app(
     app_control.current = app.state.control
     app.state.plugins = plugin_manager or plugins.PluginManager(settings.home)
     plugins.current = app.state.plugins
+
+    # Where the pc_* tools run: here, or on the PC linked with the PC agent.
+    app.state.pc_link = pc_link.PCLink()
+    pc_link.current = app.state.pc_link
+    internal_token = pc_link.create_internal_token()
 
     @app.get("/api/health")
     def health() -> dict:
@@ -236,9 +280,15 @@ def create_app(
             "stt": settings.stt,
             "whisper_model": app.state.transcriber.model_size,
             "whisper_ready": app.state.transcriber.ready,
+            "livekit": livekit_call.enabled(),
             "voices": voices_for(),
             "default_voice": default_voice(),
             "skills": [s.name for s in skills.all_skills()],
+            "pc_control": app.state.pc_link.status(),
+            "spotify": {
+                "configured": bool(spotify.client_id()),
+                "connected": spotify.connected(),
+            },
             "session_usage": answer_details()["session_usage"],
         }
 
@@ -373,6 +423,17 @@ def create_app(
         except SpeechError as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
         return Response(content=audio, media_type="audio/mpeg")
+
+    @app.post("/api/livekit/token")
+    def livekit_token(req: CallRequest) -> dict:
+        """Join a voice call with R.U.B.A.I over LiveKit (docs/LIVEKIT.md)."""
+        voice = req.voice or default_voice()
+        if not is_known_voice(voice):
+            raise HTTPException(status_code=400, detail=f"Unknown voice {voice!r}.")
+        try:
+            return livekit_call.new_call(voice)
+        except livekit_call.CallUnavailable as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e
 
     @app.post("/api/reset")
     def reset() -> dict:
@@ -595,6 +656,65 @@ def create_app(
         """Run one app tool for Claude Code's MCP process (see skills/app.py)."""
         return {"text": app.state.control.call(req.tool, req.arguments)}
 
+    # ------------------------------------------------------------ PC control
+    @app.post("/api/pc-tool")
+    def pc_tool(
+        req: AppToolRequest,
+        request: Request,
+        x_rubai_internal: str = Header(default=""),
+    ) -> dict:
+        """Run one pc_* tool for Claude Code's MCP process (same machine only)."""
+        client = request.client.host if request.client else ""
+        if not pc_link.is_loopback(client) or not pc_link.token_matches(
+            x_rubai_internal, internal_token
+        ):
+            raise HTTPException(403, "Only R.U.B.A.I itself can use this.")
+        if not req.tool.startswith("pc_"):
+            raise HTTPException(400, "Not a PC tool.")
+        return {"text": app.state.pc_link.run(req.tool, req.arguments)}
+
+    @app.websocket("/api/pc-link")
+    async def pc_link_socket(websocket: WebSocket) -> None:
+        """The PC agent of your laptop connects here (docs/PC_CONTROL.md)."""
+        await app.state.pc_link.serve(websocket)
+
+    @app.get("/api/pc-link")
+    def pc_link_status() -> dict:
+        return app.state.pc_link.status()
+
+    # ------------------------------------------- Spotify sign-in (PC control)
+    @app.get("/api/spotify/login")
+    def spotify_login() -> RedirectResponse:
+        """Open this page once to let R.U.B.A.I start music (docs/PC_CONTROL.md)."""
+        try:
+            return RedirectResponse(spotify.login_url())
+        except spotify.SpotifyError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.get("/api/spotify/callback")
+    def spotify_callback(
+        code: str = "", state: str = "", error: str = ""
+    ) -> HTMLResponse:
+        if error or not code:
+            message = f"Spotify sign-in cancelled ({error or 'no code'})."
+        else:
+            try:
+                spotify.finish_login(code, state)
+                message = "Spotify is connected. You can close this tab."
+            except spotify.SpotifyError as e:
+                message = str(e)
+        return HTMLResponse(
+            "<!DOCTYPE html><meta charset='utf-8'><title>R.U.B.A.I</title>"
+            "<body style='background:#050b1a;color:#cfe8ff;font:18px system-ui;"
+            "display:grid;place-items:center;height:100vh;margin:0'>"
+            f"<p>{html.escape(message)}</p>"
+        )
+
+    @app.post("/api/spotify/logout")
+    def spotify_logout() -> dict:
+        spotify.sign_out()
+        return {"connected": False}
+
     @app.get("/")
     def index() -> FileResponse:
         return FileResponse(WEB_DIR / "index.html")
@@ -622,6 +742,13 @@ def create_app(
 
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     return app
+
+
+def prewarm(brain: Any) -> None:
+    """Let the brain get ready for the next question in the background."""
+    start = getattr(brain, "prewarm", None)
+    if start:
+        threading.Thread(target=start, daemon=True).start()
 
 
 def brain_models(brain: Any) -> list[dict[str, str]]:

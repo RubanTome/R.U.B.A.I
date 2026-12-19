@@ -105,7 +105,13 @@ def run_skill(name: str, arguments: dict[str, Any]) -> str:
 
 # --- Active skills ---------------------------------------------------------
 # Importing a module is enough to register its skills.
+from ..config import settings as _settings  # noqa: E402
 from . import app, clock  # noqa: E402, F401
+
+# The computer itself (apps, music, files, keyboard...). Off with
+# RUBAI_PC_CONTROL=false, for example when R.U.B.A.I runs on a server.
+if _settings.pc_control:
+    from . import pc  # noqa: F401
 
 # Next steps (not built yet):
 # from . import notion   # read / search your Notion notes

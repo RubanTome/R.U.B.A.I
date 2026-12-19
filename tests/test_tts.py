@@ -10,6 +10,7 @@ class FakeCommunicate:
 
     def __init__(self, text, voice, **kwargs):
         FakeCommunicate.calls.append((text, voice))
+        FakeCommunicate.options = kwargs
 
     async def stream(self):
         yield {"type": "WordBoundary"}
@@ -42,10 +43,19 @@ def test_empty_text():
 def test_french_voices_have_both_genders():
     voices = tts.voices_for("fr-FR")
     assert {v["gender"] for v in voices} == {"female", "male"}
-    assert tts.default_voice("fr-FR") == "fr-FR-DeniseNeural"
+    assert tts.default_voice("fr-FR") == tts.JARVIS_FR
     assert tts.is_known_voice("fr-FR-HenriNeural")
     assert not tts.is_known_voice("../../etc/passwd")
 
 
 def test_unknown_language_falls_back_to_english():
-    assert tts.voices_for("ja-JP")[0]["id"].startswith("en-")
+    assert tts.voices_for("ja-JP")[0]["id"] == tts.JARVIS_EN
+
+
+def test_jarvis_style_is_a_lower_stock_voice():
+    audio = asyncio.run(tts.synthesize("Bonjour", tts.JARVIS_FR, FakeCommunicate))
+    assert audio == b"ID3mp3"
+    assert FakeCommunicate.calls[-1] == ("Bonjour", "fr-FR-HenriNeural")
+    assert FakeCommunicate.options["pitch"].startswith("-")
+    assert tts.is_known_voice(tts.JARVIS_FR)
+    assert tts.voices_for("en-US")[0]["id"] == tts.JARVIS_EN
