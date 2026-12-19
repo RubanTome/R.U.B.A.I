@@ -13,7 +13,7 @@ link drops, it reconnects by itself.
 Safety:
 - the secret is checked by the server before anything else;
 - an unencrypted link (ws:// or http://) is refused unless the server is on
-  a private network (home network, Tailscale, this machine): use https:// or
+  a private network (home network, Tailscale, NetBird, this machine): use https:// or
   wss:// otherwise, or --insecure if you really know why;
 - --no-commands refuses typing, closing apps and shell commands, whatever
   the server asks.
@@ -45,7 +45,9 @@ log = logging.getLogger("rubai.pc_agent")
 LINK_PATH = "/api/pc-link"
 MAX_BACKOFF = 60
 # 100.64.0.0/10 = Tailscale (and other carrier-grade NAT) addresses.
-TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
+# Addresses of private networks between your devices: Tailscale and NetBird
+# both use this range.
+MESH_NETWORK = ipaddress.ip_network("100.64.0.0/10")
 
 
 class AgentError(Exception):
@@ -66,9 +68,16 @@ def link_url(server: str) -> str:
 
 
 def is_private_host(host: str) -> bool:
-    """True for this machine, a home network, Tailscale or a .local name."""
+    """True for this machine, a home network, Tailscale, NetBird or .local."""
     if host in {"localhost"} or host.endswith(
-        (".local", ".ts.net", ".lan", ".home.arpa")
+        (
+            ".local",
+            ".ts.net",
+            ".netbird.cloud",
+            ".netbird.selfhosted",
+            ".lan",
+            ".home.arpa",
+        )
     ):
         return True
     try:
@@ -77,7 +86,7 @@ def is_private_host(host: str) -> bool:
         return False
     for address in addresses:
         ip = ipaddress.ip_address(address.split("%")[0])
-        if not (ip.is_private or ip.is_loopback or ip in TAILSCALE):
+        if not (ip.is_private or ip.is_loopback or ip in MESH_NETWORK):
             return False
     return bool(addresses)
 
@@ -89,7 +98,7 @@ def check_secure(url: str, insecure: bool = False) -> None:
     if not is_private_host(parts.hostname or ""):
         raise AgentError(
             f"{parts.hostname} is on the internet and the link is not encrypted. "
-            "Use an https:// address (or Tailscale), or --insecure."
+            "Use an https:// address (or Tailscale / NetBird), or --insecure."
         )
 
 

@@ -344,7 +344,8 @@ Important: for security reasons, browsers only allow the microphone on
 ssh -L 8000:localhost:8000 user@server-ip
 ```
 
-then open http://localhost:8000. (Later: HTTPS with Tailscale or Caddy.)
+then open http://localhost:8000. To reach it over a private network such as
+NetBird with HTTPS (Caddy), see [docs/LIVEKIT.md](docs/LIVEKIT.md#on-a-server-with-netbird).
 
 ## Development
 
