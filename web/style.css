@@ -334,12 +334,6 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 }
 .transcript-btn:hover { border-color: rgba(255, 255, 255, 0.26); }
 .transcript-btn:active { transform: scale(0.96); }
-/* Call mode (LiveKit): red while a call is on, like a phone. */
-.call-btn.on {
-  color: #fff;
-  border-color: rgba(255, 110, 110, 0.55);
-  background: rgba(255, 80, 80, 0.28);
-}
 .transcript-btn b {
   min-width: 22px; padding: 0 7px;
   border-radius: var(--radius-capsule);

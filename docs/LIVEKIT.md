@@ -1,5 +1,12 @@
 # Call mode: talk to R.U.B.A.I from anywhere (LiveKit)
 
+> **The Call button was removed from the Voice page.** On the computer that
+> runs R.U.B.A.I, the Voice page (Space to talk, Space to send, the
+> browser's own speech recognition) is as fast or faster: LiveKit only
+> carries the audio, and the voice agent transcribes with Whisper, which
+> takes seconds on a CPU. The voice agent below is kept for a R.U.B.A.I
+> running on a server; the page will use LiveKit again with that setup.
+
 The Voice page works best when R.U.B.A.I runs on the same computer as your
 browser. Once R.U.B.A.I runs on a **server** and you talk to it from your
 laptop or phone, your voice has to travel over the Internet. The optional
@@ -57,9 +64,9 @@ Three programs run on the server:
    ```bash
    python -m rubai.voice_agent start
    ```
-6. Open http://localhost:8000: a **Call** button appears next to Exchanges.
-   Click it, allow the microphone and just talk. **Hang up** or Esc ends the
-   call.
+6. Join the room from a LiveKit client (for example the
+   [Agents Playground](https://agents-playground.livekit.io)) with a token
+   from `POST /api/livekit/token`.
 
 ## On a server (with NetBird)
 
@@ -147,8 +154,8 @@ Below, `homelab.netbird.cloud` is your server's NetBird name and
    Keep `RUBAI_HOST=127.0.0.1` (the default): only Caddy reaches R.U.B.A.I.
 
 6. Start `python -m rubai` and `python -m rubai.voice_agent start` on the
-   server, open https://homelab.netbird.cloud on the laptop and click
-   **Call**.
+   server, then join the room from the laptop with a LiveKit client and a
+   token from `POST /api/livekit/token`.
 
 Settings, in `.env`:
 
