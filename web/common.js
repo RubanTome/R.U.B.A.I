@@ -25,6 +25,11 @@
   meter.title = "Tokens used by the AI: this answer (live) · this conversation.";
   meter.innerHTML = '<span class="tm-dot" aria-hidden="true"></span><span class="tm-answer">0 tok</span><span class="tm-sep">·</span><span class="tm-session"></span>';
   const answerEl = meter.querySelector(".tm-answer");
+  // Response time of the last spoken answer (Voice page).
+  const timeEl = document.createElement("span");
+  timeEl.className = "tm-time";
+  timeEl.hidden = true;
+  meter.append(timeEl);
   const sessionEl = meter.querySelector(".tm-session");
 
   function showMeter({ usage, session, live = false } = {}) {
@@ -34,6 +39,18 @@
     const total = Number(sessionStorage.getItem(SESSION) || 0);
     sessionEl.textContent = `session ${fmt(total)}`;
     meter.classList.toggle("live", !!live);
+  }
+
+  // {total, transcription, brain, voice} in seconds: from the end of your
+  // sentence to the first word heard.
+  function showTiming(t) {
+    const f = (x) => x.toFixed(1);
+    timeEl.hidden = false;
+    timeEl.textContent = `⏱ ${f(t.total)} s (stt ${f(t.transcription)} · brain ${f(t.brain)} · voice ${f(t.voice)})`;
+    timeEl.title =
+      `Last answer: ${f(t.total)} s from the end of your sentence to the first word.\n` +
+      `Transcription ${f(t.transcription)} s · brain (first word) ${f(t.brain)} s · ` +
+      `voice (first sentence + audio) ${f(t.voice)} s`;
   }
 
   function resetMeter() {
@@ -186,5 +203,5 @@
     if (window.speechSynthesis) speechSynthesis.cancel();
   }
 
-  window.Rubai = { showMeter, resetMeter, run, resume, cameFromApp, chat, readEvents, speak, stopSpeaking };
+  window.Rubai = { showMeter, showTiming, resetMeter, run, resume, cameFromApp, chat, readEvents, speak, stopSpeaking };
 })();
