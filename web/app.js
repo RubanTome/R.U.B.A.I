@@ -286,13 +286,13 @@
   // line break, so "1.5" or "10:47" stay whole. Before anything was said, a
   // long opening is also cut at a comma, to start speaking sooner.
   const SENTENCE_END = /[.!?…;:](?=\s)|\n/;
-  const FIRST_CUT_LENGTH = 60;
+  const FIRST_CUT_LENGTH = 40;
 
   function sentenceEnd(text, started) {
     const m = SENTENCE_END.exec(text);
     if (m) return m.index + m[0].length;
     if (!started && text.length >= FIRST_CUT_LENGTH) {
-      const comma = text.indexOf(", ", 30);
+      const comma = text.indexOf(", ", 20);
       if (comma > 0) return comma + 1;
     }
     return -1;
@@ -308,14 +308,15 @@
       .trim();
   }
 
-  async function fetchSpeech(sentence, voiceId) {
-    const res = await fetch("/api/speak", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: sentence, voice: voiceId }),
-    });
-    if (!res.ok) throw new Error(`Speech error (${res.status})`);
-    return URL.createObjectURL(await res.blob());
+  // A natural voice sentence, streamed: the <audio> element plays the MP3
+  // while the server is still generating it, and starts loading right away
+  // (so the next sentences are ready when their turn comes).
+  function streamSpeech(sentence, voiceId) {
+    const params = new URLSearchParams({ text: sentence.slice(0, 1000), voice: voiceId });
+    const audio = new Audio();
+    audio.preload = "auto";
+    audio.src = `/api/speak/stream?${params}`;
+    return audio;
   }
 
   // Says an answer while it is still being written, sentence by sentence:
@@ -325,7 +326,8 @@
   // played in order. Returns null when reading aloud is off.
   //   feed(text): more words of the answer;  finish(): the answer is
   //   complete, resolves when everything was said.
-  function liveSpeaker() {
+  //   onFirstSound(): called once, when the first word is heard.
+  function liveSpeaker(onFirstSound) {
     stopSpeaking();
     if (!voiceToggle.checked) return null;
     const token = speakToken;
@@ -338,6 +340,12 @@
     let waiting = 0; // sentences not said yet
     let chain = Promise.resolve();
     const alive = () => token === speakToken;
+    let heard = false;
+    const firstSound = () => {
+      if (heard) return;
+      heard = true;
+      if (onFirstSound) onFirstSound();
+    };
 
     const settle = () => {
       if (!alive() || waiting) return;
@@ -347,20 +355,23 @@
       } else if (state === "speaking") setState("thinking");
     };
 
-    function playUrl(url) {
+    function play(audio) {
       return new Promise((resolve, reject) => {
         if (!alive()) return resolve();
-        const audio = new Audio(url);
+        if (audio.error) return reject(new Error("Speech error"));
         meterVoice(audio);
         currentAudio = audio;
-        audio.onplaying = () => setState("speaking");
+        audio.onplaying = () => {
+          firstSound();
+          setState("speaking");
+        };
         audio.onended = resolve;
         audio.onpause = () => (!alive() ? resolve() : null);
         audio.onerror = () => reject(new Error("Audio playback failed"));
         audio.play().catch(reject);
       }).finally(() => {
-        URL.revokeObjectURL(url);
-        if (currentAudio && currentAudio.src === url) currentAudio = null;
+        if (currentAudio === audio) currentAudio = null;
+        audio.removeAttribute("src"); // stops a download still running
       });
     }
 
@@ -372,6 +383,7 @@
         u.lang = language;
         if (voice) u.voice = voice;
         u.rate = 1.05;
+        u.onstart = firstSound;
         u.onend = resolve;
         u.onerror = resolve;
         // Some browsers never fire onstart (no voice installed): "speaking"
@@ -388,14 +400,13 @@
       started = true;
       waiting++;
       // Natural voice: asked for now, in parallel with what is being said.
-      const audio = neuralId ? fetchSpeech(sentence, neuralId) : null;
-      if (audio) audio.catch(() => {}); // handled below, in order
+      const audio = neuralId ? streamSpeech(sentence, neuralId) : null;
       chain = chain
         .then(async () => {
           if (!alive()) return;
           if (audio && neuralId) {
             try {
-              await playUrl(await audio);
+              await play(audio);
               return;
             } catch (err) {
               if (!alive()) return;
@@ -437,8 +448,8 @@
     };
   }
 
-  function speak(text) {
-    const speaker = liveSpeaker();
+  function speak(text, onFirstSound) {
+    const speaker = liveSpeaker(onFirstSound);
     if (!speaker) {
       setState("idle");
       return Promise.resolve();
@@ -459,6 +470,33 @@
     return data;
   }
 
+  // ----------------------------------------------------- response time
+  // How long from the end of your sentence to the first word you hear, and
+  // where that time goes. Shown next to the token counter.
+  let heardAt = 0; // when you released Space (or the recognition stopped)
+
+  function startTiming() {
+    const now = performance.now();
+    // A typed question: no transcription step.
+    const end = heardAt && now - heardAt < 30000 ? heardAt : now;
+    heardAt = 0;
+    return { end, sent: now, firstWord: 0, sound: 0 };
+  }
+
+  function reportTiming(t) {
+    t.sound = performance.now();
+    const s = (a, b) => Math.max(0, (b - a) / 1000);
+    const firstWord = t.firstWord || t.sound;
+    const parts = {
+      total: s(t.end, t.sound),
+      transcription: s(t.end, t.sent),
+      brain: s(t.sent, firstWord),
+      voice: s(firstWord, t.sound),
+    };
+    Rubai.showTiming(parts);
+    console.info("R.U.B.A.I response time (s)", parts);
+  }
+
   async function send(text) {
     text = text.trim();
     if (!text) {
@@ -470,8 +508,9 @@
     setState("thinking");
     showTokens({ input: 0, cache_read: 0, cache_write: 0, output: 0, total: 0 }, null, true, 0);
     const askedIn = conversationId;
+    const timing = startTiming();
     // The answer is spoken while it is written (when the brain streams it).
-    const speaker = liveSpeaker();
+    const speaker = liveSpeaker(() => reportTiming(timing));
     try {
       // Streamed answer: token counts arrive live, then the reply.
       const res = await fetch("/api/chat/stream", {
@@ -485,7 +524,10 @@
       }
       const data = await readEvents(res, (event) => {
         if (event.type === "usage") showTokens(event.usage, null, true, event.steps);
-        else if (event.type === "text" && speaker) speaker.feed(event.text);
+        else if (event.type === "text") {
+          if (!timing.firstWord) timing.firstWord = performance.now();
+          if (speaker) speaker.feed(event.text);
+        }
       });
       if (data.type === "error") throw new Error(data.detail || "Unknown error");
       showTokens(data.usage, data.session_usage, false, data.steps);
@@ -511,7 +553,8 @@
         return;
       }
       if (Rubai.run(data.ui, data.reply, uiHandlers, "/")) return;
-      speak(data.reply);
+      if (!timing.firstWord) timing.firstWord = performance.now();
+      speak(data.reply, () => reportTiming(timing));
     } catch (err) {
       if (speaker) stopSpeaking();
       $("tokens").classList.remove("live-count");
@@ -1386,11 +1429,20 @@
     }
   }
 
+  // Longest wait for the browser's final transcript after you stop talking.
+  const STOP_GRACE_MS = 350;
+
   function stopListening() {
     if (state !== "listening") return;
     wantListening = false;
+    heardAt = performance.now();
     if (sttMode === "browser" && recognition) {
       recognition.stop(); // triggers onend -> send
+      // The browser can take a second to confirm the last words. What it
+      // already heard is nearly always right: after a short grace, send it.
+      setTimeout(() => {
+        if (state === "listening" && !wantListening && (finalText + interimText).trim()) recognition.abort();
+      }, STOP_GRACE_MS);
     } else if (recorder && recorder.state === "recording") {
       recorder.stop(); // triggers onstop -> transcribe -> send
     }
