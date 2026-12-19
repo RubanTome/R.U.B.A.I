@@ -2,6 +2,8 @@ anthropic>=2.20
 httpx>=0.27
 fastapi>=0.115
 uvicorn[standard]>=0.30
+# The PC agent's link to the server (also used by uvicorn for websockets)
+websockets>=13
 python-dotenv>=1.0
 mcp>=2.3
 faster-whisper>=1.2
