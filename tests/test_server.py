@@ -296,7 +296,7 @@ def test_pages_link_scripts_with_a_content_version(fake_client):
     from rubai.server import WEB_DIR
 
     client, _ = make_client(fake_client)
-    for path in ("/", "/brain", "/agent"):
+    for path in ("/", "/brain", "/agent", "/vision"):
         res = client.get(path)
         assert res.status_code == 200
         links = re.findall(r'(?:src|href)="/static/([^"?]+)\?v=(\w+)"', res.text)

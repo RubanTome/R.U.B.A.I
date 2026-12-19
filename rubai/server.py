@@ -16,6 +16,7 @@
 - /api/agent/brain, /api/model, /api/ollama/* -> brains and local models
 - /api/plugins      -> MCP plugins for the local brains (secrets stay here)
 - GET  /brain       -> the Brain section: 3D map of the Notion notes
+- GET  /vision      -> the Vision page: hand gestures through the webcam
 - GET  /api/brain   -> the cached Notion graph and the sync status
 - POST /api/brain/refresh -> read Notion again in the background
 """
@@ -845,6 +846,10 @@ def create_app(
         )
 
     # ---------------------------------------------------- Brain (Notion map)
+    @app.get("/vision")
+    def vision_page() -> HTMLResponse:
+        return page("vision.html")
+
     @app.get("/brain")
     def brain_page() -> HTMLResponse:
         return page("brain.html")
