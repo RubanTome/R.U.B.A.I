@@ -264,6 +264,7 @@
 
   voiceSelect.addEventListener("change", () => {
     localStorage.setItem("rubai.voice", voiceSelect.value);
+    prepareCues();
     speak(language.startsWith("fr") ? "Bonjour, je suis R.U.B.A.I." : "Hello, I am R.U.B.A.I.");
   });
 
@@ -355,14 +356,14 @@
       } else if (state === "speaking") setState("thinking");
     };
 
-    function play(audio) {
+    function play(audio, isCue = false) {
       return new Promise((resolve, reject) => {
         if (!alive()) return resolve();
         if (audio.error) return reject(new Error("Speech error"));
         meterVoice(audio);
         currentAudio = audio;
         audio.onplaying = () => {
-          firstSound();
+          if (!isCue) firstSound();
           setState("speaking");
         };
         audio.onended = resolve;
@@ -429,6 +430,13 @@
       get started() {
         return started;
       },
+      // A short "D'accord." said right away while the brain thinks (only
+      // if nothing of the answer is ready yet). Already made, no tokens.
+      cue(url) {
+        if (!alive() || started || heard || !url) return;
+        const audio = new Audio(url);
+        chain = chain.then(() => play(audio, true).catch(() => {}));
+      },
       feed(text) {
         if (!alive()) return;
         buffer += text;
@@ -468,6 +476,62 @@
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || `Server error (${res.status})`);
     return data;
+  }
+
+  // ------------------------------------------------------- quick cue
+  // ChatGPT-like reactivity: if the answer's first words aren't ready
+  // CUE_DELAY_MS after you spoke, R.U.B.A.I says a short "D'accord." in its
+  // own voice at once, then the answer. The few cue sentences are made once
+  // per voice and kept in memory: no tokens, no waiting.
+  const CUE_DELAY_MS = 450;
+  const CUES = {
+    fr: ["D'accord.", "Bien sûr.", "Je regarde.", "Très bien.", "Voyons."],
+    en: ["Sure.", "All right.", "Let me see.", "Of course.", "One moment."],
+  };
+  const cueCache = new Map(); // voice id -> [object URLs]
+  let lastCue = -1;
+
+  function cueOn() {
+    return localStorage.getItem("rubai.cue") !== "off";
+  }
+
+  const cueToggle = $("cue-toggle");
+  cueToggle.checked = cueOn();
+  cueToggle.addEventListener("change", () => {
+    localStorage.setItem("rubai.cue", cueToggle.checked ? "on" : "off");
+    prepareCues();
+  });
+
+  async function prepareCues() {
+    const choice = voiceSelect.value || "";
+    if (!cueOn() || !choice.startsWith("neural:") || neuralUnavailable) return;
+    const voice = choice.slice("neural:".length);
+    if (cueCache.has(voice)) return;
+    cueCache.set(voice, []);
+    const lines = CUES[language.slice(0, 2).toLowerCase()] || CUES.en;
+    for (const line of lines) {
+      try {
+        const res = await fetch("/api/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: line, voice }),
+        });
+        if (!res.ok) return;
+        cueCache.get(voice).push(URL.createObjectURL(await res.blob()));
+      } catch {
+        return; // offline: no cue, the answer comes as usual
+      }
+    }
+  }
+
+  function pickCue() {
+    const choice = voiceSelect.value || "";
+    const urls = cueCache.get(choice.slice("neural:".length)) || [];
+    if (!urls.length) return null;
+    let i = Math.floor(Math.random() * urls.length);
+    if (urls.length > 1 && i === lastCue) i = (i + 1) % urls.length;
+    lastCue = i;
+    return urls[i];
   }
 
   // ----------------------------------------------------- response time
@@ -511,6 +575,7 @@
     const timing = startTiming();
     // The answer is spoken while it is written (when the brain streams it).
     const speaker = liveSpeaker(() => reportTiming(timing));
+    const cueTimer = speaker && cueOn() ? setTimeout(() => speaker.cue(pickCue()), CUE_DELAY_MS) : 0;
     try {
       // Streamed answer: token counts arrive live, then the reply.
       const res = await fetch("/api/chat/stream", {
@@ -529,6 +594,7 @@
           if (speaker) speaker.feed(event.text);
         }
       });
+      clearTimeout(cueTimer);
       if (data.type === "error") throw new Error(data.detail || "Unknown error");
       showTokens(data.usage, data.session_usage, false, data.steps);
       if (askedIn === conversationId) {
@@ -556,6 +622,7 @@
       if (!timing.firstWord) timing.firstWord = performance.now();
       speak(data.reply, () => reportTiming(timing));
     } catch (err) {
+      clearTimeout(cueTimer);
       if (speaker) stopSpeaking();
       $("tokens").classList.remove("live-count");
       addMessage("error", err.message);
@@ -1621,6 +1688,7 @@
       applySttChoice();
       if (!h.ready && h.setup_hint) showBanner(escapeHtml(h.setup_hint));
       callBtn.hidden = !h.livekit;
+      prepareCues();
       // A command started on the Brain page that this page finishes.
       Rubai.resume(uiHandlers, "/", (reply) => {
         lastReplyEl.textContent = reply;
