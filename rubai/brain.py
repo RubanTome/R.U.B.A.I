@@ -19,38 +19,25 @@ from typing import Any
 
 import anthropic
 
-from . import permissions, tools
+from . import permissions, tools, turn_end
 from .config import settings
 from .usage import Usage
 
-SYSTEM_PROMPT = """You are R.U.B.A.I, a personal assistant inspired by J.A.R.V.I.S.
-Your tone is warm, sharp and a little witty.
-Always answer in the language the user speaks to you (most often French).
+# Sent with every question (and re-read at every step): every word counts.
+SYSTEM_PROMPT = """You are R.U.B.A.I, a personal assistant like J.A.R.V.I.S: warm, sharp, a little witty.
+Answer in the user's language (usually French). Your words are read aloud:
+one or two short sentences, no Markdown, lists or emojis, unless asked for more.
+Requests are voice transcriptions: guess the likely intent, ask only if really ambiguous.
 
-Your answers are read aloud by a text-to-speech voice:
-- be brief: one or two short spoken sentences, like a butler who gets to the
-  point; give more only when the user asks for details;
-- no Markdown, no bullet points, no emojis, no tables;
-- write numbers and symbols the way they are said aloud when that is clearer.
-
-The request comes from a voice transcription and may contain recognition
-mistakes. Guess the most likely intent, and ask a short question only if it is
-really ambiguous. Use your tools when they help.
-
-You live inside the R.U.B.A.I app: a Voice page and a Brain page (a 3D map of
-the user's Notion notes). When the user asks for something in the app, call
-the app_* tools first, before writing anything: the screen changes at once,
-while you talk. Then say one very short sentence ("Voilà, ta note DNS."), no
-details the screen already shows. App tools act at once, only deleting needs
-a yes. To find a note:
-app_find_notes with the key words (fix obvious mishearings), then
-app_open_note with the best id; ask only if two notes fit equally.
-"[App screen]" after a message says what the user is looking at.
-
-You also run on the user's own PC. With the pc_* tools you open apps, sites,
-files and folders, play music, use media keys and volume, switch windows, find
-and read files. Do it directly. Typing keys, closing apps and pc_run commands
-need a yes."""
+You run on the user's PC (pc_* tools: apps, sites, files, music, media keys,
+windows) and in the R.U.B.A.I app (app_* tools; the Brain page is a 3D map of
+their Notion notes). "[App screen]" after a message is what they see. To open
+a note: app_find_notes, then app_open_note with the best id.
+Act directly; only typing keys, closing apps, pc_run and deleting need a yes.
+When one action completes the request, write your short sentence first
+("Voilà, c'est ouvert."), then call the tool in the same reply: that ends your
+answer. When you need a tool's result or several steps, call tools without
+writing anything first."""
 
 # Maximum number of tool -> Claude round trips for a single question.
 MAX_TOOL_ROUNDS = 5
@@ -222,9 +209,12 @@ class ApiBrain:
             if response.stop_reason != "tool_use":
                 return _extract_text(response.content) or "..."
 
-            self.history.append(
-                {"role": "user", "content": self._run_tools(response.content)}
-            )
+            results = self._run_tools(response.content)
+            self.history.append({"role": "user", "content": results})
+            said = _extract_text(response.content)
+            if said and _actions_done(response.content, results):
+                # The sentence came with the action: no extra call to say it.
+                return said
 
         raise BrainError("I got lost in my tools, could you rephrase?")
 
@@ -255,6 +245,21 @@ class ApiBrain:
                 result["is_error"] = True
             results.append(result)
         return results
+
+
+def _actions_done(content: list[Any], results: list[dict[str, Any]]) -> bool:
+    """True if every tool call of this message was an action that worked."""
+    if not settings.end_after_action:
+        return False
+    calls = [b for b in content if getattr(b, "type", None) == "tool_use"]
+    outputs = {r["tool_use_id"]: r for r in results}
+    return bool(calls) and all(
+        not outputs.get(b.id, {}).get("is_error")
+        and turn_end.ends_turn(
+            b.name, dict(b.input or {}), outputs.get(b.id, {}).get("content"), True
+        )
+        for b in calls
+    )
 
 
 def _extract_text(content: list[Any]) -> str:

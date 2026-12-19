@@ -373,3 +373,18 @@ def test_a_live_answer_can_be_followed_while_it_goes_on():
         return seen
 
     assert asyncio.run(scenario()) == [1, 2]
+
+
+def test_turn_hook_asks_the_brain_from_this_computer_only(fake_client, monkeypatch):
+    from rubai import pc_link
+
+    client, brain = make_client(fake_client)
+    payload = {"tool_name": "mcp__rubai__pc_open", "tool_use_id": "t1"}
+    # The test client is not a loopback address: refused.
+    assert client.post("/api/turn-hook", json=payload).status_code == 403
+
+    monkeypatch.setattr(pc_link, "is_loopback", lambda host: True)
+    # A brain without the hook (Claude API): Claude goes on.
+    assert client.post("/api/turn-hook", json=payload).json() == {}
+    brain.turn_hook = lambda p: {"continue": False} if p["tool_use_id"] else {}
+    assert client.post("/api/turn-hook", json=payload).json() == {"continue": False}

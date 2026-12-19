@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -232,6 +233,10 @@ def test_mcp_server_exposes_the_app_tools():
     by_name = {t.name: t for t in tools}
     assert set(APP_TOOLS) <= set(by_name)
     assert "brain" in str(by_name["app_go"].input_schema)
+    # The skill's own short schema, without titles built from the signature.
+    schema = by_name["app_brain"].input_schema
+    assert "title" not in json.dumps(schema)
+    assert schema["required"] == ["action"]
 
 
 def test_skill_forwards_to_the_server_from_the_mcp_process(monkeypatch):

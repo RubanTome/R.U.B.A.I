@@ -30,7 +30,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from . import permissions, routing, skills
+from . import permissions, routing, skills, turn_end
 from .brain import MODEL_CHOICES, SYSTEM_PROMPT, BrainError, model_list
 from .config import settings
 from .usage import Usage, UsageMeter
@@ -149,17 +149,17 @@ INSTALL_HINT = (
     "sign in with your Claude account, then restart R.U.B.A.I."
 )
 
+# Added to the system prompt only when a connector is loaded for the
+# conversation (see routing.py): a "bonjour" doesn't pay for it.
 CONNECTORS_PROMPT = """
 
-Tools of the apps the user connected (Notion, Gmail, Calendar...) are listed
-by name only. To use one, load exactly that tool with ToolSearch and the query
-"select:<exact tool name>" (comma-separated names if you need several at once),
-never a keyword search: it loads several large tools you don't need. Then ask
-the tool for as little data as possible (exact dates, few results).
-Reading is always allowed. Before any change (create, send, update, delete),
-say in one short sentence what you will do and ask the user to confirm: changes
-are blocked until they say yes. If no tool exists for an app the user mentions,
-say it is not connected yet."""
+Connected apps (Notion, Gmail...) list their tools by name only: load the one
+you need with ToolSearch "select:<exact name>" (several: comma-separated),
+never a keyword search, and ask it for little data. Reading is allowed. Before
+any change, say in one sentence what you will do: it is blocked until the
+user says yes. An app with no tool is not connected."""
+PROMPT_FILE = "system-prompt.txt"
+CONNECTORS_PROMPT_FILE = "system-prompt-connectors.txt"
 
 
 class ClaudeCodeBrain:
@@ -204,6 +204,10 @@ class ClaudeCodeBrain:
         # The model of the last question, to start the next process with it.
         self._last_model_asked = self.model
         self._lock = threading.Lock()
+        # Tool calls of the current answer written after a sentence: the
+        # answer may end after them (see turn_end.py and turn_hook).
+        self._spoke_before: dict[str, bool] = {}
+        self._spoke_lock = threading.Lock()
         # Ends the conversation after a long pause, ahead of the next question.
         self._idle_timer: threading.Timer | None = None
 
@@ -307,7 +311,7 @@ class ClaudeCodeBrain:
                 permissions.end_turn(self.workdir)
             self._last_answer_at = time.monotonic()
             self.last_usage = Usage.from_api(data.get("usage"))
-            self.last_steps = int(data.get("num_turns") or 0)
+            self.last_steps = int(data.get("_steps") or data.get("num_turns") or 0)
             self.last_context = int(data.get("_context") or 0)
             self.session_usage = self.session_usage + self.last_usage
             self.session_id = data.get("session_id") or self.session_id
@@ -342,6 +346,30 @@ class ClaudeCodeBrain:
             self.last_context = 0
             self.prewarm()
 
+    def _prompt_file(self, connectors: set[str]) -> str:
+        """The system prompt, with the connectors paragraph only if needed."""
+        if self.routing and not connectors:
+            return PROMPT_FILE
+        return CONNECTORS_PROMPT_FILE
+
+    def turn_hook(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Claude Code's PostToolUse hook: end the answer after an action?
+
+        Called by POST /api/turn-hook while Claude answers (so without the
+        lock ask() holds). An empty answer lets Claude go on.
+        """
+        tool_use_id = str(payload.get("tool_use_id") or "")
+        with self._spoke_lock:
+            spoke = self._spoke_before.get(tool_use_id, False)
+        if turn_end.ends_turn(
+            str(payload.get("tool_name") or ""),
+            payload.get("tool_input"),
+            payload.get("tool_response"),
+            spoke,
+        ):
+            return {"continue": False, "stopReason": "Done."}
+        return {}
+
     def _command(
         self, model: str | None, connectors: set[str] | None = None
     ) -> tuple[list[str], dict[str, str]]:
@@ -360,7 +388,7 @@ class ClaudeCodeBrain:
             "--verbose",
             "--include-partial-messages",
             "--system-prompt-file",
-            str(self.workdir / "system-prompt.txt"),
+            str(self.workdir / self._prompt_file(connectors)),
             # No built-in tools (shell, files, web) except ToolSearch: with it,
             # the tools of your connectors are only listed by name and loaded
             # when Claude needs one. Without it, Claude Code sends every tool
@@ -398,6 +426,8 @@ class ClaudeCodeBrain:
             **connector_settings(off),
             "alwaysThinkingEnabled": self.thinking,
         }
+        if settings.end_after_action:
+            extra_settings["hooks"] = turn_hook_settings(settings.port)
         args += ["--settings", json.dumps(extra_settings)]
         hidden = hidden_tools() + connector_tools(off)
         calendar_only = (
@@ -479,6 +509,32 @@ class ClaudeCodeBrain:
         last_sent = 0.0
 
         said_something = False
+        # The answer's words, in case it ends right after an action (the
+        # final "result" of Claude Code is then empty).
+        words: list[str] = []
+        # True once the message being written has text (before a tool call).
+        message_has_text = False
+        with self._spoke_lock:
+            self._spoke_before = {}
+
+        def track(event: dict[str, Any]) -> None:
+            nonlocal message_has_text
+            kind = event.get("type")
+            if kind == "message_start":
+                message_has_text = False
+            elif kind == "content_block_start":
+                block = event.get("content_block") or {}
+                if block.get("type") == "tool_use" and block.get("id"):
+                    with self._spoke_lock:
+                        self._spoke_before[block["id"]] = message_has_text
+                elif block.get("type") == "text" and words:
+                    words.append("\n")
+            elif kind == "content_block_delta":
+                delta = event.get("delta") or {}
+                if delta.get("type") == "text_delta" and delta.get("text"):
+                    words.append(delta["text"])
+                    if delta["text"].strip():
+                        message_has_text = True
 
         def stream_text(event: dict[str, Any]) -> None:
             # The words of the answer, as Claude writes them: the page can
@@ -512,6 +568,7 @@ class ClaudeCodeBrain:
                 result = message
             elif message.get("type") == "stream_event":
                 event = message.get("event") or {}
+                track(event)
                 if on_event:
                     stream_text(event)
                 changed = meter.feed(event)
@@ -547,6 +604,11 @@ class ClaudeCodeBrain:
             raise BrainError(f"Claude Code error: {detail[:300] or 'no output'}")
         data = result
         data["_context"] = meter.last_context
+        # Model calls (num_turns also counts a turn ended by the hook).
+        data["_steps"] = meter.steps
+        if not (data.get("result") or "").strip():
+            # Ended by the hook after an action: the sentence was streamed.
+            data["result"] = "".join(words).strip()
 
         if data.get("subtype") == "error_max_turns":
             raise BrainError(
@@ -572,7 +634,8 @@ class ClaudeCodeBrain:
         not pick up any project instructions by accident.
         """
         self.workdir.mkdir(parents=True, exist_ok=True)
-        (self.workdir / "system-prompt.txt").write_text(
+        (self.workdir / PROMPT_FILE).write_text(SYSTEM_PROMPT, encoding="utf-8")
+        (self.workdir / CONNECTORS_PROMPT_FILE).write_text(
             SYSTEM_PROMPT + CONNECTORS_PROMPT, encoding="utf-8"
         )
         mcp_config = {
@@ -595,6 +658,30 @@ class ClaudeCodeBrain:
         (self.workdir / "mcp.json").write_text(
             json.dumps(mcp_config, indent=2), encoding="utf-8"
         )
+
+
+def turn_hook_settings(port: int) -> dict[str, Any]:
+    """Claude Code hook asking R.U.B.A.I whether an action ends the answer.
+
+    An HTTP hook (no program to start): R.U.B.A.I's server answers it, see
+    POST /api/turn-hook. Only the tools that act are matched, so reading
+    tools cost no request at all.
+    """
+    names = "|".join(sorted(turn_end.ACTION_TOOLS))
+    return {
+        "PostToolUse": [
+            {
+                "matcher": f"mcp__rubai__({names})",
+                "hooks": [
+                    {
+                        "type": "http",
+                        "url": f"http://127.0.0.1:{port}/api/turn-hook",
+                        "timeout": 5,
+                    }
+                ],
+            }
+        ]
+    }
 
 
 def allowed_rubai_tools() -> list[str]:

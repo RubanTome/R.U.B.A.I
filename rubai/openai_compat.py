@@ -22,7 +22,7 @@ from typing import Any
 
 import httpx
 
-from . import permissions, tools
+from . import permissions, tools, turn_end
 from .brain import SYSTEM_PROMPT, BrainError, model_list
 from .config import settings
 from .usage import Usage
@@ -175,12 +175,16 @@ class OpenAICompatBrain:
             if not calls:
                 return _clean(content) or "..."
 
+            # The answer ends after the actions if the sentence came with
+            # them (see turn_end.py): no extra call only to say "done".
+            done = settings.end_after_action and bool(_clean(content))
             for call in calls:
                 function = call.get("function") or {}
                 name = function.get("name") or ""
-                output, _ = tools.run_tool(
-                    name, _arguments(function.get("arguments")), self.workdir
-                )
+                arguments = _arguments(function.get("arguments"))
+                output, is_error = tools.run_tool(name, arguments, self.workdir)
+                done = done and not is_error
+                done = done and turn_end.ends_turn(name, arguments, output, True)
                 self.history.append(
                     {
                         "role": "tool",
@@ -189,6 +193,8 @@ class OpenAICompatBrain:
                         "content": output,
                     }
                 )
+            if done:
+                return _clean(content)
         raise BrainError("I got lost in my tools, could you rephrase?")
 
     def _complete(self, model: str) -> dict[str, Any]:

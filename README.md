@@ -206,6 +206,14 @@ To keep answers light, R.U.B.A.I:
 - turns off the Claude Docs connector, whose instructions and tools would cost
   about 1,500 tokens at every step (`RUBAI_DISABLED_CONNECTORS` to choose
   which connectors to turn off);
+- ends the answer right after an action that needs no reply (open a site,
+  play music, show a page...): Claude writes its short sentence, then calls
+  the tool in the same step, and R.U.B.A.I stops there instead of asking
+  Claude one more time only to say "done". An action costs one step instead
+  of two (`RUBAI_END_AFTER_ACTION=false` to turn it off, see
+  `rubai/turn_end.py`);
+- keeps its own instructions and tool definitions short, and only adds the
+  paragraph about connectors when a connector is loaded;
 - turns off Claude's extended thinking, which short spoken answers rarely need
   (`RUBAI_THINKING=true` turns it back on);
 - allows at most 8 steps per answer;

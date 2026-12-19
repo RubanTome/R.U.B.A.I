@@ -112,3 +112,34 @@ def test_token_usage_is_counted(fake_client):
     assert brain.session_usage.total == 260
     brain.reset()
     assert brain.session_usage.total == 0
+
+
+def test_an_action_said_first_ends_the_answer(fake_client, monkeypatch):
+    from rubai import skills
+
+    monkeypatch.setattr(skills.get_skill("app_go"), "run", lambda to: "Showing it.")
+    client = fake_client(
+        response(
+            [text_block("Voilà."), tool_use_block("app_go", {"to": "brain"})],
+            stop_reason="tool_use",
+        ),
+    )
+    brain = Brain(client=client)
+    # No second call only to say "done": the sentence came with the action.
+    assert brain.ask("Montre le cerveau") == "Voilà."
+    assert len(client.calls) == 1
+    assert brain.history[-1]["content"][0]["type"] == "tool_result"
+
+
+def test_a_failed_action_is_explained(fake_client, monkeypatch):
+    from rubai import skills
+
+    monkeypatch.setattr(skills.get_skill("app_go"), "run", lambda to: "Error: no.")
+    client = fake_client(
+        response(
+            [text_block("Voilà."), tool_use_block("app_go", {"to": "brain"})],
+            stop_reason="tool_use",
+        ),
+        response([text_block("Désolé, ça n'a pas marché.")]),
+    )
+    assert Brain(client=client).ask("Montre le cerveau") == "Désolé, ça n'a pas marché."
