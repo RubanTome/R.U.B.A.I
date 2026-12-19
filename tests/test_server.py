@@ -271,3 +271,18 @@ def test_chat_rejects_a_model_of_another_provider(fake_client):
     client, _ = make_client(fake_client)
     res = client.post("/api/chat", json={"text": "Hi", "model": "llama3.2"})
     assert res.status_code == 400
+
+
+def test_pages_and_scripts_are_always_checked(fake_client):
+    client, _ = make_client(fake_client)
+    for path in ("/", "/static/app.js"):
+        res = client.get(path)
+        assert res.status_code == 200
+        assert res.headers["cache-control"] == "no-cache"
+    # Conditional requests still get a cheap "not modified".
+    etag = client.get("/static/app.js").headers.get("etag")
+    if etag:
+        assert (
+            client.get("/static/app.js", headers={"If-None-Match": etag}).status_code
+            == 304
+        )
