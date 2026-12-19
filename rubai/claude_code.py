@@ -192,6 +192,8 @@ class ClaudeCodeBrain:
         # Connectors loaded in this conversation (see routing.py).
         self.routing = settings.routing
         self.connectors: set[str] = set()
+        # True once the conversation needed Notion pages, not only its calendar.
+        self.notion_pages = False
         # Context size (tokens) of the last step of the last answer.
         self.last_context = 0
         self._max_context = settings.session_max_tokens
@@ -202,6 +204,8 @@ class ClaudeCodeBrain:
         # The model of the last question, to start the next process with it.
         self._last_model_asked = self.model
         self._lock = threading.Lock()
+        # Ends the conversation after a long pause, ahead of the next question.
+        self._idle_timer: threading.Timer | None = None
 
     # ------------------------------------------------------------ status
     def status(self) -> tuple[bool, str | None]:
@@ -222,10 +226,13 @@ class ClaudeCodeBrain:
             self.last_context = 0
             self.session_usage = Usage()
             self.connectors = set()
+            self.notion_pages = False
             self.prewarm()
 
     def close(self) -> None:
         """Stop the Claude Code process kept open, if any."""
+        if self._idle_timer:
+            self._idle_timer.cancel()
         close = getattr(self._runner, "close", None)
         if close:
             close()
@@ -236,6 +243,7 @@ class ClaudeCodeBrain:
             return {
                 "session_id": self.session_id,
                 "connectors": sorted(self.connectors),
+                "notion_pages": self.notion_pages,
             }
 
     def import_state(self, state: dict[str, Any] | None) -> None:
@@ -247,6 +255,7 @@ class ClaudeCodeBrain:
             self.connectors = {
                 c for c in state.get("connectors") or [] if c in routing.ROUTES
             }
+            self.notion_pages = bool(state.get("notion_pages"))
             self.last_context = 0
             self.session_usage = Usage()
             # A resumed conversation is not reset for being idle.
@@ -282,9 +291,11 @@ class ClaudeCodeBrain:
                 self.session_id = None
             if not self.session_id:
                 self.connectors = set()
+                self.notion_pages = False
             # Keep the connectors already used: a follow-up question ("and on
             # Tuesday?") may have no keyword, and the cache stays valid.
             self.connectors |= routing.needed_connectors(text)
+            self.notion_pages |= routing.needs_notion_pages(text)
             self._prepare_workdir()
             permissions.start_turn(text, self.workdir)
             self._last_model_asked = model or self.model
@@ -301,10 +312,44 @@ class ClaudeCodeBrain:
             self.session_usage = self.session_usage + self.last_usage
             self.session_id = data.get("session_id") or self.session_id
             self.last_model = _main_model(data) or self.last_model
-            return (data.get("result") or "").strip() or "..."
+            reply = (data.get("result") or "").strip() or "..."
+        # Get the second process ready for the next question meanwhile.
+        threading.Thread(target=self._prewarm_spare, daemon=True).start()
+        self._schedule_idle_reset()
+        return reply
 
-    def _command(self, model: str | None) -> tuple[list[str], dict[str, str]]:
-        """The command line and environment of the next call to Claude Code."""
+    def _schedule_idle_reset(self) -> None:
+        """After a long pause, start the next conversation in advance.
+
+        Otherwise the first question after the pause pays a Claude Code start.
+        """
+        if self._idle_timer:
+            self._idle_timer.cancel()
+        if not self._idle_seconds:
+            return
+        self._idle_timer = threading.Timer(self._idle_seconds + 1, self._idle_reset)
+        self._idle_timer.daemon = True
+        self._idle_timer.start()
+
+    def _idle_reset(self) -> None:
+        with self._lock:
+            idle = time.monotonic() - self._last_answer_at
+            if not self.session_id or idle < self._idle_seconds:
+                return
+            self.session_id = None
+            self.connectors = set()
+            self.notion_pages = False
+            self.last_context = 0
+            self.prewarm()
+
+    def _command(
+        self, model: str | None, connectors: set[str] | None = None
+    ) -> tuple[list[str], dict[str, str]]:
+        """The command line and environment of the next call to Claude Code.
+
+        connectors: the routed connectors to load (default: this conversation's).
+        """
+        connectors = self.connectors if connectors is None else connectors
         args = [
             self.executable,
             "-p",
@@ -346,9 +391,7 @@ class ClaudeCodeBrain:
         off = disabled_connectors()
         if self.routing:
             # Connectors this conversation doesn't talk about stay off.
-            off += [
-                n for n in routing.ROUTES if n not in self.connectors and n not in off
-            ]
+            off += [n for n in routing.ROUTES if n not in connectors and n not in off]
         # Unused connectors are not loaded (no instructions, no tools), and
         # thinking stays off even if "always think" is on in your settings.
         extra_settings = {
@@ -357,6 +400,17 @@ class ClaudeCodeBrain:
         }
         args += ["--settings", json.dumps(extra_settings)]
         hidden = hidden_tools() + connector_tools(off)
+        calendar_only = (
+            settings.calendar_fast
+            and self.routing
+            and connectors == {"Notion"}
+            and not self.notion_pages
+            and "Notion" not in off
+        )
+        if calendar_only:
+            # Only the calendar tools of Notion, sent at once: no ToolSearch
+            # round trip before reading the agenda (about 1.5 s less).
+            hidden += notion_calendar_hidden()
         if hidden:
             # Hidden tools are not even listed by name in the context.
             args += ["--disallowedTools", ",".join(hidden)]
@@ -371,6 +425,8 @@ class ClaudeCodeBrain:
             # No extended thinking: fewer output tokens, faster answers.
             env["CLAUDE_CODE_DISABLE_THINKING"] = "1"
             env["MAX_THINKING_TOKENS"] = "0"
+        if calendar_only:
+            env["ENABLE_TOOL_SEARCH"] = "false"
         return args, env
 
     def prewarm(self) -> None:
@@ -388,6 +444,24 @@ class ClaudeCodeBrain:
             prewarm(args, cwd=self.workdir, env=env)
         except OSError as e:
             log.warning("Could not start Claude Code in advance: %s", e)
+        self._prewarm_spare()
+
+    def _prewarm_spare(self) -> None:
+        """Keep a second process ready with the connectors used most often.
+
+        The first calendar question of a conversation then doesn't wait for
+        Claude Code to restart with Notion (about 4 s on a laptop).
+        """
+        prewarm = getattr(self._runner, "prewarm", None)
+        extra = prewarm_connectors() - self.connectors
+        if not prewarm or not self.executable or not extra or not self.routing:
+            return
+        try:
+            # No lock: reset() and import_state() call this while holding it.
+            args, env = self._command(self._last_model_asked, self.connectors | extra)
+            prewarm(args, cwd=self.workdir, env=env, spare=True)
+        except (OSError, TypeError) as e:
+            log.warning("Could not start a second Claude Code in advance: %s", e)
 
     def _call(
         self, text: str, model: str | None, on_event: EventCallback | None = None
@@ -540,6 +614,36 @@ def disabled_connectors(value: str | None = None) -> list[str]:
     if value.lower() == "none":
         return []
     return [n.strip() for n in value.split(",") if n.strip()]
+
+
+def prewarm_connectors(value: str | None = None) -> set[str]:
+    """Connectors kept ready in a second process (RUBAI_PREWARM_CONNECTORS)."""
+    value = settings.prewarm_connectors if value is None else value.strip()
+    if value.lower() in ("", "none"):
+        return set()
+    return {n.strip() for n in value.split(",") if n.strip() in routing.ROUTES}
+
+
+# Calendar tools of the Notion connector that a voice assistant uses.
+NOTION_CALENDAR_UNUSED = (
+    "notion-calendar-list-coworkers-events",
+    "notion-calendar-list-calendar-resources",
+    "notion-calendar-list-contacts",
+)
+
+
+def notion_calendar_hidden() -> list[str]:
+    """Tool patterns hiding every Notion tool but the calendar ones.
+
+    Built from prefixes (notion-a*, notion-b*, notion-co*...), so a tool Notion
+    adds later is hidden too. Claude Code accepts * anywhere in a pattern.
+    """
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    keep = "cal"  # notion-calendar-...
+    prefixes = [keep[:i] + c for i in range(len(keep)) for c in letters if c != keep[i]]
+    return [f"mcp__*Notion__notion-{p}*" for p in prefixes] + [
+        f"mcp__*Notion__{name}" for name in NOTION_CALENDAR_UNUSED
+    ]
 
 
 def connector_settings(names: list[str]) -> dict[str, Any]:

@@ -52,12 +52,11 @@ After each spoken answer, the counter in the bottom-left corner shows
 
 ## Quick acknowledgment
 
-ChatGPT's voice mode feels instant partly because it reacts at once. When
-the first words of the answer aren't ready 0.45 s after you spoke,
+Off by default. When it is on (Settings → Voice → **Quick acknowledgment**)
+and the first words of the answer aren't ready 0.45 s after you spoke,
 R.U.B.A.I says a short "D'accord." / "Je regarde." in its own voice, then the
 answer follows. The few cue sentences are generated once per voice when the
-page opens and kept in memory: no tokens, no wait. Settings → Voice →
-**Quick acknowledgment** turns it off. The `⏱` timer still measures the
+page opens and kept in memory: no tokens, no wait. The `⏱` timer still measures the
 first word of the real answer.
 
 ## Claude Code kept running
@@ -71,6 +70,23 @@ wait drops to about 0.05 s. A new process is only started when the command
 line must change: another model, or a connector this conversation didn't use
 yet (Notion, Gmail...). `RUBAI_WARM_CLAUDE=0` goes back to one process per
 question.
+
+## Calendar questions
+
+A calendar question used to cost about 8 s of "brain" time: Claude Code
+restarted to load the Notion connector (~4 s on a laptop), then took three
+model calls (ToolSearch, read the agenda, answer). Now:
+
+- **A second process is kept ready with Notion** (`RUBAI_PREWARM_CONNECTORS`,
+  default `Notion`, `none` = off). The first calendar question of a
+  conversation uses it at once instead of restarting Claude Code. It is
+  started again after each answer, in the background.
+- **Calendar tools are sent at once** (`RUBAI_CALENDAR_FAST`, default on).
+  When the question is only about the calendar, every other Notion tool is
+  hidden and tool search is turned off for that process, so Claude reads the
+  agenda in its first call: one round trip less. A question about Notion
+  pages (note, page, task, project...) still loads every Notion tool through
+  ToolSearch.
 
 ## LiveKit
 

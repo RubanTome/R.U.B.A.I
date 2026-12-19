@@ -112,3 +112,27 @@ def test_timeout_kills_the_process(claude, tmp_path):
         assert runner._process is None
     finally:
         runner.close()
+
+
+def test_a_spare_process_answers_when_it_fits(claude, tmp_path):
+    runner = WarmRunner()
+    with_notion = [*claude, "--notion"]
+    try:
+        runner.prewarm(claude, cwd=tmp_path, env=None)
+        runner.prewarm(with_notion, cwd=tmp_path, env=None, spare=True)
+        main, spare = runner._process, runner._spare
+        assert main.alive() and spare.alive()
+        # The question needs Notion: the spare process answers, no new start.
+        _, answer = ask(runner, with_notion, "agenda", tmp_path)
+        assert answer["result"].startswith("agenda #1")
+        assert runner._process is spare
+        assert runner._spare is None
+        # A spare one started before an answer is dropped after it (it
+        # loaded the conversation without that answer).
+        runner.prewarm(claude, cwd=tmp_path, env=None, spare=True)
+        stale = runner._spare
+        ask(runner, with_notion, "again", tmp_path)
+        assert runner._spare is None
+        stale.proc.wait(timeout=5)
+    finally:
+        runner.close()

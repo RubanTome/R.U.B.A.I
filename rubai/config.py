@@ -25,7 +25,7 @@ class Settings:
     model: str | None = os.getenv("RUBAI_MODEL") or None
     # Ollama: address of its OpenAI-compatible API, and the model to use
     # (empty = the first model installed, see `ollama list`).
-    ollama_url: str = os.getenv("RUBAI_OLLAMA_URL", "http://localhost:11434/v1").strip()
+    ollama_url: str = os.getenv("RUBAI_OLLAMA_URL", "http://127.0.0.1:11434/v1").strip()
     ollama_model: str = os.getenv("RUBAI_OLLAMA_MODEL", "").strip()
     # Context window given to Ollama models, in tokens (empty = 8192, or the
     # value picked in the Agent page). Plugins' tools need room.
@@ -93,6 +93,20 @@ class Settings:
         "no",
         "off",
     }
+    # Calendar questions load the Notion calendar tools at once, without the
+    # ToolSearch step: one round trip less. false = always use ToolSearch.
+    calendar_fast: bool = os.getenv(
+        "RUBAI_CALENDAR_FAST", "true"
+    ).strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
+    # Connectors kept ready in a second Claude Code process (warm mode), so
+    # the first question that needs one doesn't wait for a restart.
+    # Comma-separated; "none" = no second process.
+    prewarm_connectors: str = os.getenv("RUBAI_PREWARM_CONNECTORS", "Notion").strip()
     # When the conversation reaches this many tokens of context, the next
     # question starts a new conversation: every step re-reads the whole
     # history. 0 = never.

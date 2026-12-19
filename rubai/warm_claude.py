@@ -137,27 +137,48 @@ class WarmRunner:
     def __init__(self, popen: Callable[..., Any] = subprocess.Popen):
         self._popen = popen
         self._process: _Process | None = None
+        # A second process ready for another command line (more connectors).
+        self._spare: _Process | None = None
         self._lock = threading.Lock()
         _all_runners.add(self)
 
-    def prewarm(self, args: list[str], cwd: Path, env: dict[str, str] | None) -> None:
-        """Start the process for the next question now, if it isn't running."""
+    def prewarm(
+        self,
+        args: list[str],
+        cwd: Path,
+        env: dict[str, str] | None,
+        spare: bool = False,
+    ) -> None:
+        """Start the process for the next question now, if it isn't running.
+
+        spare=True keeps it as a second process, next to the current one: the
+        next question uses whichever fits its command line.
+        """
         with self._lock:
-            if self._process and self._process.fits(args, cwd, env):
-                return
-            self._replace(args, cwd, env)
+            for process in (self._process, self._spare):
+                if process and process.fits(args, cwd, env):
+                    return
+            if spare:
+                if self._spare:
+                    self._spare.stop()
+                self._spare = _Process(args, cwd, env, self._popen)
+            else:
+                self._replace(args, cwd, env)
 
     def close(self) -> None:
         with self._lock:
-            if self._process:
-                self._process.stop()
-                self._process = None
+            for process in (self._process, self._spare):
+                if process:
+                    process.stop()
+            self._process = None
+            self._spare = None
 
     def _replace(
         self, args: list[str], cwd: Path, env: dict[str, str] | None
     ) -> _Process:
         if self._process:
-            self._process.stop()
+            # Stopped in the background: the new one starts at once.
+            _stop_later(self._process)
         self._process = None
         self._process = _Process(args, cwd, env, self._popen)
         return self._process
@@ -175,7 +196,14 @@ class WarmRunner:
         with self._lock:
             process = self._process
             if not (process and process.fits(args, cwd, env)):
-                process = self._replace(args, cwd, env)
+                if self._spare and self._spare.fits(args, cwd, env):
+                    # The spare one was ready for this command line.
+                    if self._process:
+                        _stop_later(self._process)
+                    self._process, self._spare = self._spare, None
+                    process = self._process
+                else:
+                    process = self._replace(args, cwd, env)
             message = {"type": "user", "message": {"role": "user", "content": input}}
             try:
                 process.proc.stdin.write(json.dumps(message) + "\n")
@@ -211,7 +239,16 @@ class WarmRunner:
                     session = result.get("session_id")
                     if isinstance(session, str):
                         process.session = session
+                    if self._spare:
+                        # It loaded the conversation before this answer.
+                        _stop_later(self._spare)
+                        self._spare = None
                     return SimpleNamespace(returncode=0, stderr="")
+
+
+def _stop_later(process: _Process) -> None:
+    """Stop a process without making the caller wait for it."""
+    threading.Thread(target=process.stop, daemon=True).start()
 
 
 def _result(line: str) -> dict[str, Any] | None:
