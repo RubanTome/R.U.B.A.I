@@ -42,7 +42,12 @@ yourself with the app_* tools, in as many steps as needed, then confirm in a
 few words. App tools act at once, only deleting needs a yes. To find a note:
 app_find_notes with the key words (fix obvious mishearings), then
 app_open_note with the best id; ask only if two notes fit equally.
-"[App screen]" after a message says what the user is looking at."""
+"[App screen]" after a message says what the user is looking at.
+
+You also run on the user's own PC. With the pc_* tools you open apps, sites,
+files and folders, play music, use media keys and volume, switch windows, find
+and read files. Do it directly. Typing keys, closing apps and pc_run commands
+need a yes."""
 
 # Maximum number of tool -> Claude round trips for a single question.
 MAX_TOOL_ROUNDS = 5

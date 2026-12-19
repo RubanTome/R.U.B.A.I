@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import logging
 import threading
@@ -26,12 +27,27 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi import (
+    FastAPI,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Request,
+    UploadFile,
+    WebSocket,
+)
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, app_control, providers, skills
+from . import __version__, app_control, pc_link, providers, skills, spotify
 from .brain import MODEL_CHOICES, BrainError, create_brain, model_list
 from .config import settings
 from .conversations import (
@@ -173,6 +189,11 @@ def create_app(
     )
     app_control.current = app.state.control
 
+    # Where the pc_* tools run: here, or on the PC linked with the PC agent.
+    app.state.pc_link = pc_link.PCLink()
+    pc_link.current = app.state.pc_link
+    internal_token = pc_link.create_internal_token()
+
     @app.get("/api/health")
     def health() -> dict:
         brain = app.state.brain
@@ -194,6 +215,11 @@ def create_app(
             "voices": voices_for(),
             "default_voice": default_voice(),
             "skills": [s.name for s in skills.all_skills()],
+            "pc_control": app.state.pc_link.status(),
+            "spotify": {
+                "configured": bool(spotify.client_id()),
+                "connected": spotify.connected(),
+            },
             "session_usage": answer_details()["session_usage"],
         }
 
@@ -415,6 +441,65 @@ def create_app(
     def app_tool(req: AppToolRequest) -> dict:
         """Run one app tool for Claude Code's MCP process (see skills/app.py)."""
         return {"text": app.state.control.call(req.tool, req.arguments)}
+
+    # ------------------------------------------------------------ PC control
+    @app.post("/api/pc-tool")
+    def pc_tool(
+        req: AppToolRequest,
+        request: Request,
+        x_rubai_internal: str = Header(default=""),
+    ) -> dict:
+        """Run one pc_* tool for Claude Code's MCP process (same machine only)."""
+        client = request.client.host if request.client else ""
+        if not pc_link.is_loopback(client) or not pc_link.token_matches(
+            x_rubai_internal, internal_token
+        ):
+            raise HTTPException(403, "Only R.U.B.A.I itself can use this.")
+        if not req.tool.startswith("pc_"):
+            raise HTTPException(400, "Not a PC tool.")
+        return {"text": app.state.pc_link.run(req.tool, req.arguments)}
+
+    @app.websocket("/api/pc-link")
+    async def pc_link_socket(websocket: WebSocket) -> None:
+        """The PC agent of your laptop connects here (docs/PC_CONTROL.md)."""
+        await app.state.pc_link.serve(websocket)
+
+    @app.get("/api/pc-link")
+    def pc_link_status() -> dict:
+        return app.state.pc_link.status()
+
+    # ------------------------------------------- Spotify sign-in (PC control)
+    @app.get("/api/spotify/login")
+    def spotify_login() -> RedirectResponse:
+        """Open this page once to let R.U.B.A.I start music (docs/PC_CONTROL.md)."""
+        try:
+            return RedirectResponse(spotify.login_url())
+        except spotify.SpotifyError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.get("/api/spotify/callback")
+    def spotify_callback(
+        code: str = "", state: str = "", error: str = ""
+    ) -> HTMLResponse:
+        if error or not code:
+            message = f"Spotify sign-in cancelled ({error or 'no code'})."
+        else:
+            try:
+                spotify.finish_login(code, state)
+                message = "Spotify is connected. You can close this tab."
+            except spotify.SpotifyError as e:
+                message = str(e)
+        return HTMLResponse(
+            "<!DOCTYPE html><meta charset='utf-8'><title>R.U.B.A.I</title>"
+            "<body style='background:#050b1a;color:#cfe8ff;font:18px system-ui;"
+            "display:grid;place-items:center;height:100vh;margin:0'>"
+            f"<p>{html.escape(message)}</p>"
+        )
+
+    @app.post("/api/spotify/logout")
+    def spotify_logout() -> dict:
+        spotify.sign_out()
+        return {"connected": False}
 
     @app.get("/")
     def index() -> FileResponse:
