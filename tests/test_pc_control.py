@@ -439,3 +439,12 @@ def test_agent_with_wrong_token_is_refused(live_server):
     _, port = live_server
     with pytest.raises(pc_agent.AgentError, match="refused"):
         pc_agent.run(f"http://127.0.0.1:{port}", "wrong", once=True)
+
+
+def test_netbird_counts_as_a_private_network():
+    from rubai import pc_agent
+
+    assert pc_agent.is_private_host("homelab.netbird.cloud")
+    assert pc_agent.is_private_host("homelab.netbird.selfhosted")
+    assert pc_agent.is_private_host("100.92.14.3")
+    pc_agent.check_secure("ws://100.92.14.3:8000/api/pc-link")
