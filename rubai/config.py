@@ -25,7 +25,7 @@ class Settings:
     model: str | None = os.getenv("RUBAI_MODEL") or None
     # Ollama: address of its OpenAI-compatible API, and the model to use
     # (empty = the first model installed, see `ollama list`).
-    ollama_url: str = os.getenv("RUBAI_OLLAMA_URL", "http://localhost:11434/v1").strip()
+    ollama_url: str = os.getenv("RUBAI_OLLAMA_URL", "http://127.0.0.1:11434/v1").strip()
     ollama_model: str = os.getenv("RUBAI_OLLAMA_MODEL", "").strip()
     # Context window given to Ollama models, in tokens (empty = 8192, or the
     # value picked in the Agent page). Plugins' tools need room.

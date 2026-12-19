@@ -547,3 +547,15 @@ def test_calendar_questions_skip_tool_search(tmp_path):
     assert "ENABLE_TOOL_SEARCH" not in call.env
     hidden = call.args[call.args.index("--disallowedTools") + 1].split(",")
     assert not any(fnmatch(tool + "notion-search", p) for p in hidden)
+
+
+def test_a_long_pause_starts_the_next_conversation_in_advance(tmp_path):
+    runner = WarmFakeRunner(ok("Hi"))
+    brain = ClaudeCodeBrain(executable="claude", workdir=tmp_path, runner=runner)
+    brain._idle_seconds = 0.05
+    brain.ask("hello")
+    assert brain.session_id == "sess-1"
+    brain._idle_timer.join(timeout=5)
+    assert brain.session_id is None
+    assert "--resume" not in runner.prewarmed[-1][0]
+    brain.close()

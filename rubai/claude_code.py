@@ -204,6 +204,8 @@ class ClaudeCodeBrain:
         # The model of the last question, to start the next process with it.
         self._last_model_asked = self.model
         self._lock = threading.Lock()
+        # Ends the conversation after a long pause, ahead of the next question.
+        self._idle_timer: threading.Timer | None = None
 
     # ------------------------------------------------------------ status
     def status(self) -> tuple[bool, str | None]:
@@ -229,6 +231,8 @@ class ClaudeCodeBrain:
 
     def close(self) -> None:
         """Stop the Claude Code process kept open, if any."""
+        if self._idle_timer:
+            self._idle_timer.cancel()
         close = getattr(self._runner, "close", None)
         if close:
             close()
@@ -311,7 +315,32 @@ class ClaudeCodeBrain:
             reply = (data.get("result") or "").strip() or "..."
         # Get the second process ready for the next question meanwhile.
         threading.Thread(target=self._prewarm_spare, daemon=True).start()
+        self._schedule_idle_reset()
         return reply
+
+    def _schedule_idle_reset(self) -> None:
+        """After a long pause, start the next conversation in advance.
+
+        Otherwise the first question after the pause pays a Claude Code start.
+        """
+        if self._idle_timer:
+            self._idle_timer.cancel()
+        if not self._idle_seconds:
+            return
+        self._idle_timer = threading.Timer(self._idle_seconds + 1, self._idle_reset)
+        self._idle_timer.daemon = True
+        self._idle_timer.start()
+
+    def _idle_reset(self) -> None:
+        with self._lock:
+            idle = time.monotonic() - self._last_answer_at
+            if not self.session_id or idle < self._idle_seconds:
+                return
+            self.session_id = None
+            self.connectors = set()
+            self.notion_pages = False
+            self.last_context = 0
+            self.prewarm()
 
     def _command(
         self, model: str | None, connectors: set[str] | None = None

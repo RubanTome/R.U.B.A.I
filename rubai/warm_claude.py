@@ -177,7 +177,8 @@ class WarmRunner:
         self, args: list[str], cwd: Path, env: dict[str, str] | None
     ) -> _Process:
         if self._process:
-            self._process.stop()
+            # Stopped in the background: the new one starts at once.
+            _stop_later(self._process)
         self._process = None
         self._process = _Process(args, cwd, env, self._popen)
         return self._process

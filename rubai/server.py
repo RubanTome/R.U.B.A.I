@@ -832,10 +832,22 @@ def create_app(
 
 
 def prewarm(brain: Any) -> None:
-    """Let the brain get ready for the next question in the background."""
+    """Let the brain get ready for the next question in the background.
+
+    It gets ready with the model picked in the app: the page asks with that
+    model, so a process started with another one would be started again.
+    """
     start = getattr(brain, "prewarm", None)
-    if start:
-        threading.Thread(target=start, daemon=True).start()
+    if not start:
+        return
+
+    def run() -> None:
+        model = selected_model(brain)
+        if model and hasattr(brain, "_last_model_asked"):
+            brain._last_model_asked = model
+        start()
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 def brain_models(brain: Any) -> list[dict[str, str]]:

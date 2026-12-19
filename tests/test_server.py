@@ -305,3 +305,26 @@ def test_pages_link_scripts_with_a_content_version(fake_client):
             digest = hashlib.sha1((WEB_DIR / name).read_bytes()).hexdigest()
             assert digest.startswith(version)
         assert client.get("/static/common.js?v=" + links[0][1]).status_code == 200
+
+
+def test_prewarm_uses_the_model_picked_in_the_app(monkeypatch):
+    import threading
+
+    from rubai import server
+
+    done = threading.Event()
+
+    class Brain:
+        provider = "claude-code"
+        backend = "subscription"
+        _last_model_asked = None
+
+        def prewarm(self):
+            self.model_at_start = self._last_model_asked
+            done.set()
+
+    monkeypatch.setattr(server, "selected_model", lambda brain: "haiku")
+    brain = Brain()
+    server.prewarm(brain)
+    assert done.wait(5)
+    assert brain.model_at_start == "haiku"
