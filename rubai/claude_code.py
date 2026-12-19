@@ -359,6 +359,24 @@ class ClaudeCodeBrain:
         other_output: list[str] = []
         last_sent = 0.0
 
+        said_something = False
+
+        def stream_text(event: dict[str, Any]) -> None:
+            # The words of the answer, as Claude writes them: the page can
+            # start speaking the first sentence while the rest is written.
+            nonlocal said_something
+            kind = event.get("type")
+            if kind == "content_block_start" and said_something:
+                block = event.get("content_block") or {}
+                if block.get("type") == "text":
+                    # New text after a tool call: end the previous sentence.
+                    on_event({"type": "text", "text": "\n"})
+            elif kind == "content_block_delta":
+                delta = event.get("delta") or {}
+                if delta.get("type") == "text_delta" and delta.get("text"):
+                    said_something = True
+                    on_event({"type": "text", "text": delta["text"]})
+
         def on_line(line: str) -> None:
             nonlocal result, last_sent
             line = line.strip()
@@ -374,7 +392,10 @@ class ClaudeCodeBrain:
             if message.get("type") == "result" or "is_error" in message:
                 result = message
             elif message.get("type") == "stream_event":
-                changed = meter.feed(message.get("event") or {})
+                event = message.get("event") or {}
+                if on_event:
+                    stream_text(event)
+                changed = meter.feed(event)
                 now = time.monotonic()
                 if changed and on_event and now - last_sent >= USAGE_EVENT_INTERVAL:
                     last_sent = now
