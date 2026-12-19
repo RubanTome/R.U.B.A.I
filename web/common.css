@@ -31,6 +31,7 @@
 .tm-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .token-meter.live .tm-dot { animation: tm-blink 0.9s ease-in-out infinite; }
 .tm-sep { opacity: 0.5; }
+.tm-time { margin-left: 8px; }
 
 @keyframes tm-blink { 50% { opacity: 0.2; } }
 @media (prefers-reduced-motion: reduce) { .token-meter.live .tm-dot { animation: none; } }

@@ -14,6 +14,7 @@ the open source edge-tts package.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from typing import Any
 
 from .config import settings
@@ -88,8 +89,14 @@ def is_known_voice(voice: str) -> bool:
     return any(voice == v for group in VOICES.values() for v, _, _ in group)
 
 
-async def synthesize(text: str, voice: str, communicate: Any = None) -> bytes:
-    """Return MP3 audio of `text` spoken by `voice`."""
+async def stream_speech(
+    text: str, voice: str, communicate: Any = None
+) -> AsyncIterator[bytes]:
+    """MP3 audio of `text` spoken by `voice`, piece by piece as it is made.
+
+    The browser can start playing the first piece while the rest of the
+    sentence is still being generated.
+    """
     text = text.strip()[:MAX_TEXT_CHARS]
     base, rate, pitch = STYLES.get(voice, (voice, DEFAULT_RATE, DEFAULT_PITCH))
     if not text:
@@ -98,13 +105,21 @@ async def synthesize(text: str, voice: str, communicate: Any = None) -> bytes:
         import edge_tts
 
         communicate = edge_tts.Communicate
-    audio = bytearray()
+    sent = False
     try:
         async for chunk in communicate(text, base, rate=rate, pitch=pitch).stream():
-            if chunk.get("type") == "audio":
-                audio.extend(chunk["data"])
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                sent = True
+                yield chunk["data"]
     except Exception as e:  # noqa: BLE001 - network or service errors
         raise SpeechError(f"Neural voice unavailable ({e}).") from e
-    if not audio:
+    if not sent:
         raise SpeechError("Neural voice returned no audio.")
+
+
+async def synthesize(text: str, voice: str, communicate: Any = None) -> bytes:
+    """Return MP3 audio of `text` spoken by `voice`."""
+    audio = bytearray()
+    async for piece in stream_speech(text, voice, communicate):
+        audio.extend(piece)
     return bytes(audio)

@@ -33,6 +33,23 @@ spoken earlier.
 - Brains that don't stream yet (Claude API, Ollama, OpenAI-compatible) work as
   before: the answer is spoken when it is complete.
 
+## See it: the response time
+
+After each spoken answer, the counter in the bottom-left corner shows
+`⏱ 2.4 s (stt 0.3 · brain 1.6 · voice 0.5)`: from the end of your sentence
+(Space released) to the first word heard, and where it went:
+
+- **stt**: the transcription. In Edge or Chrome, the browser's own recognition
+  is near instant; R.U.B.A.I sends what it heard at most 0.35 s after you
+  release Space instead of waiting for the browser to confirm the last word.
+  In Brave or Firefox, Whisper runs on your CPU and takes 1 s or more: use Edge.
+- **brain**: until the first word of the answer. That is the model's own
+  reaction time: Haiku answers much sooner than Sonnet or Opus.
+- **voice**: the first sentence being written, then its audio. The audio of
+  each sentence is streamed (`GET /api/speak/stream`): it starts playing
+  while the rest of the sentence is still being generated, and the first
+  sentence is cut at a comma when it gets long.
+
 ## Claude Code kept running
 
 Before each answer, `claude -p` had to start: Node.js, settings, MCP servers.
