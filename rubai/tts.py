@@ -20,17 +20,23 @@ from typing import Any
 
 from .config import settings
 
-# "Jarvis style" voices: a calm, low, unhurried butler voice made from a
-# stock neural voice with a lower pitch. It is NOT a copy of any actor's
-# voice (cloning a real person's voice is not something we do): it is just
-# the closest free voice in spirit. Each one is (base voice, rate, pitch).
+# Voices with their own reading style: (base voice, rate, pitch).
 JARVIS_FR = "rubai-jarvis-fr"
 JARVIS_EN = "rubai-jarvis-en"
+ELOISE = "fr-FR-EloiseNeural"
 STYLES: dict[str, tuple[str, str, str]] = {
-    # Henri: the deepest, most composed French male voice.
-    JARVIS_FR: ("fr-FR-HenriNeural", "+0%", "-6Hz"),
-    # Ryan: a British male voice, like the films' assistant.
+    # Eloise, read at her natural pace: the default voice, picked by Ruben
+    # for sounding human and conversational.
+    ELOISE: (ELOISE, "+0%", "+0Hz"),
+    # "Jarvis style": a calm, low male voice made from a stock neural voice
+    # with a lower pitch. NOT a copy of any actor's voice (cloning a real
+    # person's voice is not something we do).
+    JARVIS_FR: ("fr-FR-YvesNeural", "+0%", "-6Hz"),
     JARVIS_EN: ("en-GB-RyanNeural", "+0%", "-6Hz"),
+    # Older names of the same male voice (Microsoft renamed it Yves), kept so
+    # a voice saved in the settings still works.
+    "fr-FR-HenriNeural": ("fr-FR-YvesNeural", "+5%", "+0Hz"),
+    "fr-FR-RemyMultilingualNeural": ("fr-FR-YvesNeural", "+5%", "+0Hz"),
 }
 
 # Plain voices are read a little faster than their natural pace.
@@ -38,22 +44,23 @@ DEFAULT_RATE = "+5%"
 DEFAULT_PITCH = "+0Hz"
 
 # A few of the best voices per language: (voice id, display name, gender).
+# The first one is the default.
 VOICES: dict[str, list[tuple[str, str, str]]] = {
     "fr": [
-        (JARVIS_FR, "R.U.B.A.I (Jarvis style)", "male"),
-        ("fr-FR-DeniseNeural", "Denise", "female"),
-        ("fr-FR-HenriNeural", "Henri", "male"),
+        (ELOISE, "Eloise", "female"),
         ("fr-FR-VivienneMultilingualNeural", "Vivienne", "female"),
-        ("fr-FR-RemyMultilingualNeural", "Rémy", "male"),
-        ("fr-FR-EloiseNeural", "Eloise", "female"),
+        ("fr-FR-DeniseNeural", "Denise", "female"),
         ("fr-CA-SylvieNeural", "Sylvie (Canada)", "female"),
-        ("fr-CA-AntoineNeural", "Antoine (Canada)", "male"),
         ("fr-BE-CharlineNeural", "Charline (Belgium)", "female"),
+        ("fr-FR-YvesNeural", "Yves", "male"),
+        (JARVIS_FR, "Yves, lower (Jarvis style)", "male"),
+        ("fr-CA-AntoineNeural", "Antoine (Canada)", "male"),
+        ("fr-BE-GerardNeural", "Gérard (Belgium)", "male"),
         ("fr-CH-FabriceNeural", "Fabrice (Switzerland)", "male"),
     ],
     "en": [
-        (JARVIS_EN, "R.U.B.A.I (Jarvis style)", "male"),
         ("en-US-AvaMultilingualNeural", "Ava", "female"),
+        (JARVIS_EN, "R.U.B.A.I (Jarvis style)", "male"),
         ("en-US-AndrewMultilingualNeural", "Andrew", "male"),
         ("en-GB-SoniaNeural", "Sonia (UK)", "female"),
         ("en-GB-RyanNeural", "Ryan (UK)", "male"),
@@ -87,7 +94,9 @@ def default_voice(language: str | None = None) -> str:
 
 
 def is_known_voice(voice: str) -> bool:
-    return any(voice == v for group in VOICES.values() for v, _, _ in group)
+    return voice in STYLES or any(
+        voice == v for group in VOICES.values() for v, _, _ in group
+    )
 
 
 # The voice service usually sends the first audio in ~0.7 s, but sometimes
