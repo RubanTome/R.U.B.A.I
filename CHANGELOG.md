@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.0](https://github.com/RubanTome/R.U.B.A.I/compare/rubai-v0.2.0...rubai-v0.3.0) (2026-12-19)
+
+
+### ✨ Features
+
+* Brain section, a 3D brain of your Notion notes ([#24](https://github.com/RubanTome/R.U.B.A.I/issues/24)) ([7e66299](https://github.com/RubanTome/R.U.B.A.I/commit/7e662993061f0b2dd340fb140440d0ac72bceb0b))
+* **call:** talk to R.U.B.A.I from anywhere with a LiveKit call mode ([#39](https://github.com/RubanTome/R.U.B.A.I/issues/39)) ([898c47c](https://github.com/RubanTome/R.U.B.A.I/commit/898c47c870e79325d80922124f9730c4d8fba120))
+* drive the whole app by voice with almost no tokens ([#26](https://github.com/RubanTome/R.U.B.A.I/issues/26)) ([33d030c](https://github.com/RubanTome/R.U.B.A.I/commit/33d030cbc9160564d94670f0dfbfb2f03c520296))
+* **pc:** R.U.B.A.I controls your computer, here or through a PC agent ([#38](https://github.com/RubanTome/R.U.B.A.I/issues/38)) ([4c7a07a](https://github.com/RubanTome/R.U.B.A.I/commit/4c7a07a19b2f5d9cce9460dfd3077d1010f1e6cc))
+* R.U.B.A.I emblem as a living logo, favicon and section navigation ([#23](https://github.com/RubanTome/R.U.B.A.I/issues/23)) ([0aa65f9](https://github.com/RubanTome/R.U.B.A.I/commit/0aa65f91cb4e325bab09059cd149ac2c538a53c7))
+* run the agent with a local model and MCP plugins ([#30](https://github.com/RubanTome/R.U.B.A.I/issues/30)) ([ed43fab](https://github.com/RubanTome/R.U.B.A.I/commit/ed43fabfd19f7e941324f6a4623bbcbcfc5cb454))
+* swappable brains (Claude Code, Claude API, Ollama, OpenAI-compatible) ([#20](https://github.com/RubanTome/R.U.B.A.I/issues/20)) ([627dc8c](https://github.com/RubanTome/R.U.B.A.I/commit/627dc8c6c73e3f1488107517d284b43f61d61c87))
+* the AI drives the whole app with tools in its agent loop ([#28](https://github.com/RubanTome/R.U.B.A.I/issues/28)) ([c34c2c6](https://github.com/RubanTome/R.U.B.A.I/commit/c34c2c633179824fc02a38d390b19d99744aefc9))
+* **ui:** liquid glass redesign with the J.A.R.V.I.S mood ([#29](https://github.com/RubanTome/R.U.B.A.I/issues/29)) ([ee27897](https://github.com/RubanTome/R.U.B.A.I/commit/ee27897026f55ac9df40304d00fb833afba478cc))
+* voice-first home page with optional saved conversations in folders ([#22](https://github.com/RubanTome/R.U.B.A.I/issues/22)) ([d25ba49](https://github.com/RubanTome/R.U.B.A.I/commit/d25ba499e1fa3a08bd99d686624fec981254ada8))
+* **voice:** speak answers while they are written, with a Jarvis style voice ([#37](https://github.com/RubanTome/R.U.B.A.I/issues/37)) ([14f4123](https://github.com/RubanTome/R.U.B.A.I/commit/14f41233fe418aeff8e67e3189f79184a722439a))
+
 ## [0.2.0](https://github.com/RubanTome/R.U.B.A.I/compare/rubai-v0.1.0...rubai-v0.2.0) (2026-12-12)
 
 
