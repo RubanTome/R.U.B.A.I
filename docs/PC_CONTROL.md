@@ -77,9 +77,10 @@ you (voice) -> R.U.B.A.I server -> the AI decides "pc_play_music"
 - The link is protected by a shared secret, `RUBAI_PC_TOKEN`, checked before
   anything else.
 - The agent refuses an unencrypted link over the internet: use an `https://`
-  address (Caddy, a reverse proxy) or, easiest, [Tailscale](https://tailscale.com)
-  (a private network between your devices; plain `http://` is fine there and
-  on your home network).
+  address (Caddy, a reverse proxy) or, easiest, a private network between
+  your devices such as [NetBird](https://netbird.io) or
+  [Tailscale](https://tailscale.com): plain `http://` is fine there (NetBird
+  and Tailscale addresses and names are recognized) and on your home network.
 - `--no-commands` makes the agent refuse typing, closing apps and commands,
   whatever the server asks.
 - If several PCs are linked, the last one to connect is used.
@@ -108,8 +109,14 @@ you (voice) -> R.U.B.A.I server -> the AI decides "pc_play_music"
 
    ```
    RUBAI_PC_TOKEN=<the same secret>
-   RUBAI_SERVER=http://my-server:8000      # Tailscale name or https:// address
+   RUBAI_SERVER=https://homelab.netbird.cloud      # NetBird/Tailscale name or https:// address
    ```
+
+   With Caddy in front of R.U.B.A.I (see "On a server (with NetBird)" in
+   [LIVEKIT.md](LIVEKIT.md)), use the `https://` address: once Caddy's
+   certificate is trusted on Windows, Python trusts it too. Without Caddy,
+   R.U.B.A.I must listen on the NetBird address (`RUBAI_HOST=100.x.y.z`) and
+   the agent uses `http://homelab.netbird.cloud:8000`.
 
    then start the agent:
 

@@ -61,28 +61,94 @@ Three programs run on the server:
    Click it, allow the microphone and just talk. **Hang up** or Esc ends the
    call.
 
-## On a server
+## On a server (with NetBird)
+
+Only the server needs LiveKit: `livekit-server`, the voice agent and
+R.U.B.A.I all run there. The laptop only needs Edge or Chrome, the call
+library is in the page.
 
 - **Do not expose R.U.B.A.I to the Internet.** It has no login yet: anyone
   reaching it could use your Claude account and your connectors. Reach the
-  server through a private network such as [Tailscale](https://tailscale.com)
-  (free for personal use): the server and your laptop see each other, nobody
-  else does.
-- Browsers only give the microphone to `localhost` or `https` pages. With
-  Tailscale, `tailscale serve` gives R.U.B.A.I an `https://` address on your
-  private network. The LiveKit signal address must then be `wss://` too
-  (`tailscale serve` can forward it as well), set it in
-  `RUBAI_LIVEKIT_PUBLIC_URL`.
-- Generate real keys instead of `devkey` / `secret`:
-  `livekit-server generate-keys`, then start it with them
-  (`livekit-server --keys "<key>: <secret>"` or a config file) and put the
-  same pair in `.env`.
-- LiveKit needs TCP 7880 (signal), TCP 7881 and UDP 7882 (audio) reachable
-  from your laptop, which is the case on a Tailscale network.
-- Speech to text runs on the server with Whisper (`RUBAI_WHISPER_MODEL`):
+  server through a private network between your devices such as
+  [NetBird](https://netbird.io) (or Tailscale): the server and your laptop
+  see each other, nobody else does.
+- **Browsers only give the microphone to `localhost` or `https://` pages.**
+  On NetBird, the server has a private address (`100.x.y.z`) and a name such
+  as `homelab.netbird.cloud` (`.netbird.selfhosted` on a self-hosted NetBird),
+  but no certificate. Put [Caddy](https://caddyserver.com) in front of
+  R.U.B.A.I and LiveKit to serve them over HTTPS (steps below).
+- **Speech to text runs on the server** with Whisper (`RUBAI_WHISPER_MODEL`):
   the browser's own recognition can't be used inside a call. A server with
   an NVIDIA GPU makes it near instant; on a CPU, `small` or `base` keep it
   fast.
+
+### Steps
+
+Below, `homelab.netbird.cloud` is your server's NetBird name and
+`100.92.14.3` its NetBird address (`netbird status` shows both).
+
+1. **LiveKit keys.** Make a real key pair (instead of `devkey` / `secret`):
+
+   ```bash
+   livekit-server generate-keys
+   ```
+
+2. **LiveKit server**, reachable only on NetBird, telling the browsers to
+   send the audio to the NetBird address:
+
+   ```bash
+   livekit-server --keys "<key>: <secret>" --bind 127.0.0.1 --bind 100.92.14.3 --node-ip 100.92.14.3
+   ```
+
+   The audio uses TCP 7881 and UDP 7882 on the NetBird address; nothing to
+   open on your router.
+
+3. **Caddy** (`apt install caddy` on Debian/Ubuntu). In `/etc/caddy/Caddyfile`:
+
+   ```
+   # R.U.B.A.I
+   https://homelab.netbird.cloud {
+       tls internal
+       reverse_proxy 127.0.0.1:8000
+   }
+
+   # LiveKit signal (websocket)
+   https://homelab.netbird.cloud:7443 {
+       tls internal
+       reverse_proxy 127.0.0.1:7880
+   }
+   ```
+
+   then `sudo systemctl reload caddy`. `tls internal` makes Caddy its own
+   small certificate authority: nothing is asked from the Internet, which
+   doesn't know your NetBird name anyway.
+
+4. **Trust Caddy's certificate on the laptop, once.** Copy
+   `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt` from
+   the server to the laptop, then in PowerShell **as administrator**:
+
+   ```powershell
+   certutil -addstore -f ROOT root.crt
+   ```
+
+   Edge and Chrome then trust `https://homelab.netbird.cloud`. (Instead, if
+   you own a domain name, Caddy can get a real Let's Encrypt certificate with
+   a DNS challenge, and nothing has to be installed on the laptop.)
+
+5. **R.U.B.A.I's `.env`** on the server:
+
+   ```
+   LIVEKIT_URL=ws://127.0.0.1:7880
+   LIVEKIT_API_KEY=<key>
+   LIVEKIT_API_SECRET=<secret>
+   RUBAI_LIVEKIT_PUBLIC_URL=wss://homelab.netbird.cloud:7443
+   ```
+
+   Keep `RUBAI_HOST=127.0.0.1` (the default): only Caddy reaches R.U.B.A.I.
+
+6. Start `python -m rubai` and `python -m rubai.voice_agent start` on the
+   server, open https://homelab.netbird.cloud on the laptop and click
+   **Call**.
 
 Settings, in `.env`:
 
@@ -90,7 +156,7 @@ Settings, in `.env`:
 |---|---|
 | `LIVEKIT_URL` | Where the agent and R.U.B.A.I reach LiveKit, e.g. `ws://127.0.0.1:7880`. |
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The LiveKit key pair. The secret never leaves the server: R.U.B.A.I gives the browser a 10 minute token for one new room. |
-| `RUBAI_LIVEKIT_PUBLIC_URL` | The LiveKit address as seen by your browser (e.g. `wss://my-server.tailnet.ts.net:7880`). Empty = `LIVEKIT_URL`. |
+| `RUBAI_LIVEKIT_PUBLIC_URL` | The LiveKit address as seen by your browser (e.g. `wss://homelab.netbird.cloud:7443`). Empty = `LIVEKIT_URL`. |
 | `RUBAI_URL` | Where the agent reaches R.U.B.A.I. Default `http://127.0.0.1:8000`. |
 
 ## Good to know
