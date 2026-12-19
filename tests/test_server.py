@@ -25,10 +25,18 @@ async def fake_synthesize(text, voice):
     return f"mp3:{voice}:{text}".encode()
 
 
+async def fake_stream_speech(text, voice):
+    if voice == "fr-CA-SylvieNeural":
+        raise SpeechError("offline")
+    yield b"mp3:"
+    yield f"{voice}:{text}".encode()
+
+
 def make_client(fake_client, *responses):
     brain = Brain(client=fake_client(*responses))
     app = create_app(brain, FakeTranscriber())
     app.state.synthesize = fake_synthesize
+    app.state.stream_speech = fake_stream_speech
     return TestClient(app), brain
 
 
@@ -132,6 +140,22 @@ def test_speak_reports_service_errors(fake_client):
         "/api/speak", json={"text": "Bonjour", "voice": "fr-CA-SylvieNeural"}
     )
     assert res.status_code == 503
+
+
+def test_speak_stream_plays_while_it_arrives(fake_client):
+    client, _ = make_client(fake_client)
+    res = client.get(
+        "/api/speak/stream", params={"text": "Bonjour", "voice": "rubai-jarvis-fr"}
+    )
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "audio/mpeg"
+    assert res.content == b"mp3:rubai-jarvis-fr:Bonjour"
+    bad = client.get("/api/speak/stream", params={"text": "a", "voice": "evil"})
+    assert bad.status_code == 400
+    offline = client.get(
+        "/api/speak/stream", params={"text": "a", "voice": "fr-CA-SylvieNeural"}
+    )
+    assert offline.status_code == 503
 
 
 def test_health_lists_voices(fake_client):

@@ -36,6 +36,7 @@ from fastapi import (
     Form,
     Header,
     HTTPException,
+    Query,
     Request,
     UploadFile,
     WebSocket,
@@ -72,7 +73,14 @@ from .conversations import (
 from .notion_graph import BrainSync, NotionError
 from .routing import APP_NOTE_MARKER
 from .stt import Transcriber, TranscriptionError
-from .tts import SpeechError, default_voice, is_known_voice, synthesize, voices_for
+from .tts import (
+    SpeechError,
+    default_voice,
+    is_known_voice,
+    stream_speech,
+    synthesize,
+    voices_for,
+)
 
 log = logging.getLogger(__name__)
 
@@ -226,6 +234,7 @@ def create_app(
     app.state.brain = brain or create_brain()
     app.state.transcriber = transcriber or Transcriber()
     app.state.synthesize = synthesize
+    app.state.stream_speech = stream_speech
     app.state.store = store or ConversationStore(settings.home / "rubai.db")
     app.state.contexts = BrainContexts(app.state.store)
     app.state.notion = notion or BrainSync(
@@ -423,6 +432,39 @@ def create_app(
         except SpeechError as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
         return Response(content=audio, media_type="audio/mpeg")
+
+    @app.get("/api/speak/stream")
+    async def speak_stream(
+        text: str = Query(..., max_length=1000),  # noqa: B008
+        voice: str | None = Query(None, max_length=80),  # noqa: B008
+    ) -> StreamingResponse:
+        """Like /api/speak, but the audio starts before the sentence is done.
+
+        A GET, so the page can give the address straight to an <audio>
+        element, which plays the MP3 while it arrives.
+        """
+        voice = voice or default_voice()
+        if not is_known_voice(voice):
+            raise HTTPException(status_code=400, detail=f"Unknown voice {voice!r}.")
+        pieces = app.state.stream_speech(text, voice)
+        try:
+            # The first piece decides: no audio at all = an error status the
+            # page can see, and it falls back to the browser's voice.
+            first = await anext(pieces)
+        except (SpeechError, StopAsyncIteration) as e:
+            raise HTTPException(status_code=503, detail=str(e) or "No audio.") from e
+
+        async def audio():
+            yield first
+            try:
+                async for piece in pieces:
+                    yield piece
+            except SpeechError:
+                log.warning("Neural voice stopped in the middle of a sentence")
+
+        return StreamingResponse(
+            audio(), media_type="audio/mpeg", headers={"Cache-Control": "no-store"}
+        )
 
     @app.post("/api/livekit/token")
     def livekit_token(req: CallRequest) -> dict:

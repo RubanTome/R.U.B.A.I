@@ -59,3 +59,25 @@ def test_jarvis_style_is_a_lower_stock_voice():
     assert FakeCommunicate.options["pitch"].startswith("-")
     assert tts.is_known_voice(tts.JARVIS_FR)
     assert tts.voices_for("en-US")[0]["id"] == tts.JARVIS_EN
+
+
+def test_audio_is_streamed_piece_by_piece():
+    async def collect():
+        return [
+            p
+            async for p in tts.stream_speech("Bonjour", tts.JARVIS_FR, FakeCommunicate)
+        ]
+
+    assert asyncio.run(collect()) == [b"ID3", b"mp3"]
+
+
+def test_streamed_voice_errors():
+    async def collect(text, communicate):
+        return [
+            p async for p in tts.stream_speech(text, "fr-FR-HenriNeural", communicate)
+        ]
+
+    with pytest.raises(tts.SpeechError):
+        asyncio.run(collect("Bonjour", BrokenCommunicate))
+    with pytest.raises(tts.SpeechError):
+        asyncio.run(collect("  ", FakeCommunicate))
