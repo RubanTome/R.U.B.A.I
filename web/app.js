@@ -268,7 +268,7 @@
   voiceSelect.addEventListener("change", () => {
     localStorage.setItem("rubai.voice", voiceSelect.value);
     prepareCues();
-    speak(language.startsWith("fr") ? "Bonjour, je suis R.U.B.A.I." : "Hello, I am R.U.B.A.I.");
+    speak(language.startsWith("fr") ? "Bonjour, je suis RUBAI." : "Hello, I am RUBAI.");
   });
 
   if (window.speechSynthesis) {
@@ -382,7 +382,7 @@
     function sayWithBrowser(sentence) {
       return new Promise((resolve) => {
         if (!alive() || !window.speechSynthesis) return resolve();
-        const u = new SpeechSynthesisUtterance(sentence);
+        const u = new SpeechSynthesisUtterance(Rubai.speakable ? Rubai.speakable(sentence) : sentence);
         const voice = browserVoices.find((v) => v.name === browserVoice) || browserVoices[0] || null;
         u.lang = language;
         if (voice) u.voice = voice;
@@ -659,7 +659,9 @@
     console.info("R.U.B.A.I response time (s)", parts);
   }
 
-  async function send(text) {
+  // typed = true for a question typed on the keyboard: the answer is only
+  // written, never said. Spoken questions get a spoken answer.
+  async function send(text, typed = false) {
     text = text.trim();
     if (!text) {
       setState("idle", "I didn't hear anything. " + IDLE_HINT);
@@ -672,8 +674,12 @@
     showTokens({ input: 0, cache_read: 0, cache_write: 0, output: 0, total: 0 }, null, true, 0);
     const askedIn = conversationId;
     const timing = startTiming();
+    // Remembered for the other pages, which may say the end of this answer.
+    if (typed) sessionStorage.setItem("rubai.typed", "1");
+    else sessionStorage.removeItem("rubai.typed");
+    if (typed) stopSpeaking();
     // The answer is spoken while it is written (when the brain streams it).
-    const speaker = liveSpeaker(() => reportTiming(timing));
+    const speaker = typed ? null : liveSpeaker(() => reportTiming(timing));
     const cueTimer = speaker && cueOn() ? setTimeout(() => speaker.cue(pickCue()), CUE_DELAY_MS) : 0;
     try {
       // Streamed answer: token counts arrive live, then the reply.
@@ -725,6 +731,10 @@
       }
       if (!timing.firstWord) timing.firstWord = performance.now();
       rememberAnswer(data.reply);
+      if (typed) {
+        setState("idle");
+        return;
+      }
       speak(data.reply, () => reportTiming(timing));
     } catch (err) {
       clearTimeout(cueTimer);
@@ -1587,7 +1597,7 @@
       showBanner(`Unknown command ${escapeHtml(text)}. Try /new, /off, /save or /clear.`);
       return;
     }
-    if (state === "idle" || state === "speaking") send(text);
+    if (state === "idle" || state === "speaking") send(text, true);
   });
 
   // What the user is looking at, in one line for the AI (a few tokens).
@@ -1695,7 +1705,7 @@
         "/",
         (reply) => {
           showReply(reply);
-          speak(reply);
+          if (Rubai.readAloud()) speak(reply);
         },
         showReply,
       );

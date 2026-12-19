@@ -158,7 +158,9 @@
     return false;
   }
 
+  // Off in the settings, or the question was typed (typed = written answer).
   function readAloud() {
+    if (sessionStorage.getItem("rubai.typed") === "1") return false;
     return localStorage.getItem("rubai.readAloud") !== "off";
   }
 
@@ -302,9 +304,17 @@
     return speaker;
   }
 
+  // Names a voice would spell letter by letter, written as words (same as
+  // speakable() in rubai/tts.py). "Rubaï" is read like "Dubaï".
+  function speakable(text) {
+    return String(text)
+      .replace(/\bR\.?U\.?B\.?A\.?[IÏ]\b/gi, "Rubaï")
+      .replace(/\bJ\.?A\.?R\.?V\.?I\.?S\b/gi, "Jarvis");
+  }
+
   function browserSay(text, name) {
     if (!window.speechSynthesis) return;
-    const utterance = new SpeechSynthesisUtterance(text);
+    const utterance = new SpeechSynthesisUtterance(speakable(text));
     const voice = speechSynthesis.getVoices().find((v) => v.name === name);
     if (voice) utterance.voice = voice;
     utterance.lang = document.documentElement.dataset.lang || "fr-FR";
@@ -333,7 +343,7 @@
       }
     }
     if (!window.speechSynthesis) return;
-    const utterance = new SpeechSynthesisUtterance(text);
+    const utterance = new SpeechSynthesisUtterance(speakable(text));
     const name = choice.startsWith("browser:") ? choice.slice(8) : "";
     const voice = speechSynthesis.getVoices().find((v) => v.name === name);
     if (voice) utterance.voice = voice;
@@ -362,6 +372,7 @@
     stopSpeaking,
     liveSay,
     readAloud,
+    speakable,
     onAnswerEvent,
   };
 })();

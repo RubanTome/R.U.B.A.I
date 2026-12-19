@@ -133,6 +133,7 @@
     }
     setState("thinking");
     show(text, "Thinking…", true);
+    sessionStorage.removeItem("rubai.typed"); // spoken question, spoken answer
     const screen = window.rubaiBrain?.state?.() || "page=brain";
     // Said while it is written, and the app commands run at once (the note
     // shows up while R.U.B.A.I talks).
@@ -178,7 +179,7 @@
       "/",
       (reply) => {
         show(reply);
-        Rubai.speak(reply);
+        if (Rubai.readAloud()) Rubai.speak(reply);
       },
       (reply) => show(reply),
     ),
