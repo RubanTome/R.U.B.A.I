@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.4.0](https://github.com/RubanTome/R.U.B.A.I/compare/rubai-v0.3.0...rubai-v0.4.0) (2026-12-19)
+
+
+### ✨ Features
+
+* act in the app while R.U.B.A.I is talking, with shorter answers ([#50](https://github.com/RubanTome/R.U.B.A.I/issues/50)) ([c80e28e](https://github.com/RubanTome/R.U.B.A.I/commit/c80e28e78433e9c7a9fff58fb224a068bce3400d))
+* shorter answers and interrupting R.U.B.A.I by talking ([#51](https://github.com/RubanTome/R.U.B.A.I/issues/51)) ([66162f9](https://github.com/RubanTome/R.U.B.A.I/commit/66162f99b33e1663fde81981824fd22d38e93f25))
+* **vision:** control R.U.B.A.I with hand gestures through the webcam ([#55](https://github.com/RubanTome/R.U.B.A.I/issues/55)) ([f775289](https://github.com/RubanTome/R.U.B.A.I/commit/f775289b716a30ee5405f3eaaec23d6a2c2fbfff))
+* **voice:** make Eloise the default voice and clean up the voice list ([#52](https://github.com/RubanTome/R.U.B.A.I/issues/52)) ([db981ad](https://github.com/RubanTome/R.U.B.A.I/commit/db981ad95a86a18f7ca0344948227b7cd5597b16))
+* **voice:** text-only answers to typed messages, say RUBAI as a word ([#56](https://github.com/RubanTome/R.U.B.A.I/issues/56)) ([53f86ff](https://github.com/RubanTome/R.U.B.A.I/commit/53f86ff430d0b99d48a041d102591287fc6efedd))
+* **web:** press Space to talk, Space again to send, and remove the Call button ([#48](https://github.com/RubanTome/R.U.B.A.I/issues/48)) ([31fff2c](https://github.com/RubanTome/R.U.B.A.I/commit/31fff2cd201119ab974f3a2eb20a155c03b91b21))
+
+
+### 🐛 Bug Fixes
+
+* **call:** load the Silero plugin on the main thread (Windows) ([#41](https://github.com/RubanTome/R.U.B.A.I/issues/41)) ([3535629](https://github.com/RubanTome/R.U.B.A.I/commit/353562993c357ed7c279391523d202b58c51da06))
+* **voice:** play Eloise with the listed Yvette voice and drop duplicates ([#53](https://github.com/RubanTome/R.U.B.A.I/issues/53)) ([c43821c](https://github.com/RubanTome/R.U.B.A.I/commit/c43821c45b3a5ce8186ba35005edcbb027068510))
+* **web:** make the browser check for new scripts after an update ([#45](https://github.com/RubanTome/R.U.B.A.I/issues/45)) ([7b5908d](https://github.com/RubanTome/R.U.B.A.I/commit/7b5908d65191453fca0640090fc1f5f8837b28d7))
+* **web:** version script URLs so an update never mixes old and new files ([#46](https://github.com/RubanTome/R.U.B.A.I/issues/46)) ([6d468e3](https://github.com/RubanTome/R.U.B.A.I/commit/6d468e300f1ea23631add694bd69035c6257d719))
+
+
+### ⚡ Performance
+
+* **brain:** answer calendar questions without a restart or a ToolSearch step ([#47](https://github.com/RubanTome/R.U.B.A.I/issues/47)) ([ea70b08](https://github.com/RubanTome/R.U.B.A.I/commit/ea70b088b852a51c27492f9c5254ea8386828a59))
+* cut the tokens of actions and simple questions ([#54](https://github.com/RubanTome/R.U.B.A.I/issues/54)) ([c4821c3](https://github.com/RubanTome/R.U.B.A.I/commit/c4821c338f16fa9f33071b9798955f788526dc24))
+* turn Haiku's thinking off and retry slow voice requests ([#49](https://github.com/RubanTome/R.U.B.A.I/issues/49)) ([1f669ca](https://github.com/RubanTome/R.U.B.A.I/commit/1f669ca611082b4c818ca7f6f609090d09934e15))
+* **voice:** say a quick acknowledgment while the answer is coming ([#44](https://github.com/RubanTome/R.U.B.A.I/issues/44)) ([62d441e](https://github.com/RubanTome/R.U.B.A.I/commit/62d441e7c84a2a4b85ad606d9b5ec8cd0a568207))
+* **voice:** show the response time and start speaking sooner ([#42](https://github.com/RubanTome/R.U.B.A.I/issues/42)) ([88d22e7](https://github.com/RubanTome/R.U.B.A.I/commit/88d22e7c68a877eb42efd407669a8c81902445f2))
+
+
+### 📝 Documentation
+
+* host R.U.B.A.I on a NetBird network with HTTPS ([#40](https://github.com/RubanTome/R.U.B.A.I/issues/40)) ([fffa8be](https://github.com/RubanTome/R.U.B.A.I/commit/fffa8be898ee68a6304078a39275e6ef82b76717))
+
 ## [0.3.0](https://github.com/RubanTome/R.U.B.A.I/compare/rubai-v0.2.0...rubai-v0.3.0) (2026-12-19)
 
 
