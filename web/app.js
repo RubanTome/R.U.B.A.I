@@ -9,7 +9,7 @@
 //   * saved conversations (turned on in the Conversations sheet): several
 //     conversations, sorted into folders, stored on this computer (SQLite).
 //
-// Loop: hold Space (or press Enter / click the emblem)
+// Loop: press Space to talk, Space again to send (or Enter / click the emblem)
 //   -> your voice is turned into text, either
 //        * "browser": the browser's own speech recognition (Chrome / Edge,
 //          uses Google's or Microsoft's servers, very accurate), or
@@ -37,7 +37,7 @@
   const textForm = $("text-form");
   const textInput = $("text-input");
 
-  const IDLE_HINT = "Hold <kbd>Space</kbd> or press <kbd>Enter</kbd> to talk";
+  const IDLE_HINT = "Press <kbd>Space</kbd> to talk";
 
   // Language for speech recognition and the voice; the server sends the
   // configured value (RUBAI_LANGUAGE) on startup.
@@ -53,7 +53,7 @@
     core.dataset.state = next;
     const labels = {
       idle: IDLE_HINT,
-      listening: "Listening… release Space or press Enter to send",
+      listening: "Listening… press <kbd>Space</kbd> again when you are done",
       transcribing: "Transcribing…",
       thinking: "Thinking…",
       speaking: "Speaking… <kbd>Esc</kbd> to stop",
@@ -1210,7 +1210,7 @@
       const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
       const tooShort = performance.now() - recordStart < 300;
       if (tooShort || blob.size === 0) {
-        setState("idle", "Too short, hold Space while you talk. " + IDLE_HINT);
+        setState("idle", "Too short. " + IDLE_HINT);
         return;
       }
       transcribeAndSend(blob);
@@ -1367,117 +1367,8 @@
     applySttChoice();
   });
 
-  // -------------------------------------------------------- call mode
-  // Optional: talk to R.U.B.A.I like on a phone call, through LiveKit (see
-  // docs/LIVEKIT.md). Made for a R.U.B.A.I running on a server: no key to
-  // hold, it hears when you stop talking, and you can interrupt it. The
-  // LiveKit library is only loaded when you start a call.
-  const callBtn = $("call-btn");
-  let call = null; // the LiveKit room while a call is on
-
-  function loadLiveKit() {
-    if (window.LivekitClient) return Promise.resolve(window.LivekitClient);
-    return new Promise((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = "/static/vendor/livekit/livekit-client.umd.js";
-      script.onload = () => resolve(window.LivekitClient);
-      script.onerror = () => reject(new Error("Could not load the call library."));
-      document.head.append(script);
-    });
-  }
-
-  function showCall(on) {
-    callBtn.classList.toggle("on", on);
-    callBtn.setAttribute("aria-pressed", on ? "true" : "false");
-    callBtn.querySelector("span").textContent = on ? "Hang up" : "Call";
-  }
-
-  // The agent tells what it is doing: listening, thinking, speaking.
-  const CALL_STATES = {
-    initializing: ["thinking", "Connecting…"],
-    listening: ["listening", "In a call: just talk. <kbd>Esc</kbd> or Hang up to end it."],
-    thinking: ["thinking", "Thinking…"],
-    speaking: ["speaking", "Speaking… talk to interrupt"],
-  };
-
-  // Plain text, or one {"text": ...} JSON line per piece (with timings).
-  function callText(raw) {
-    const pieces = [];
-    for (const line of raw.split("\n")) {
-      if (!line.trim()) continue;
-      try {
-        const piece = JSON.parse(line);
-        if (typeof piece?.text !== "string") return raw.trim();
-        pieces.push(piece.text);
-      } catch {
-        return raw.trim();
-      }
-    }
-    return pieces.join("").trim();
-  }
-
-  async function startCall() {
-    stopSpeaking();
-    setState("thinking", "Connecting…");
-    try {
-      const voice = voiceSelect.value.startsWith("neural:") ? voiceSelect.value.slice(7) : null;
-      const { url, token } = await api("POST", "/api/livekit/token", { voice });
-      const LK = await loadLiveKit();
-      const room = new LK.Room({
-        audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      room.on(LK.RoomEvent.TrackSubscribed, (track) => {
-        if (track.kind !== "audio") return;
-        const el = track.attach();
-        el.dataset.call = "1";
-        document.body.append(el);
-        meterVoice(el);
-      });
-      room.on(LK.RoomEvent.ParticipantAttributesChanged, (changed, participant) => {
-        const agentState = changed["lk.agent.state"];
-        if (!agentState || participant.isLocal) return;
-        const [next, label] = CALL_STATES[agentState] || ["idle"];
-        setState(next, label);
-      });
-      // What was said, both ways, in the exchanges.
-      room.registerTextStreamHandler("lk.transcription", async (reader, info) => {
-        // The stream ends when the sentence is complete.
-        const text = callText(await reader.readAll().catch(() => ""));
-        if (!text) return;
-        const fromMe = info.identity === room.localParticipant.identity;
-        addMessage(fromMe ? "user" : "assistant", text);
-        if (!fromMe) {
-          lastReplyEl.textContent = text;
-          lastReplyEl.hidden = false;
-        }
-      });
-      room.on(LK.RoomEvent.Disconnected, () => endCall());
-      await room.connect(url, token);
-      await room.localParticipant.setMicrophoneEnabled(true);
-      openMeterStream();
-      call = room;
-      showCall(true);
-      setState("listening", CALL_STATES.listening[1]);
-    } catch (err) {
-      endCall();
-      showBanner(escapeHtml(err.message));
-    }
-  }
-
-  function endCall() {
-    const room = call;
-    call = null;
-    if (room) room.disconnect();
-    document.querySelectorAll("audio[data-call]").forEach((el) => el.remove());
-    showCall(false);
-    setState("idle");
-  }
-
-  callBtn.addEventListener("click", () => (call ? endCall() : startCall()));
-
   // ------------------------------------------------ start / stop talking
   function startListening() {
-    if (call) return; // in a call, just talk
     if (state !== "idle" && state !== "speaking") return;
     stopSpeaking(); // talking to R.U.B.A.I interrupts its voice
     ensureAudio();
@@ -1533,7 +1424,6 @@
   document.addEventListener("keydown", (e) => {
     if (e.code === "Escape") {
       if (!menu.hidden) closeMenu();
-      else if (call) endCall();
       else if (state === "speaking") stopSpeaking();
       else if (openSheet) toggleSheet(openSheet, false);
       else if (typingInField(e)) e.target.blur();
@@ -1544,7 +1434,7 @@
     if (e.target.closest && e.target.closest(".sheet, .menu")) return;
     if (e.code === "Space") {
       e.preventDefault();
-      if (!e.repeat) startListening(); // hold Space = talk
+      if (!e.repeat) toggleListening(); // Space = start, Space again = send
     } else if (e.code === "Enter" || e.code === "NumpadEnter") {
       e.preventDefault();
       if (!e.repeat) toggleListening(); // Enter = start / stop
@@ -1557,11 +1447,8 @@
   });
 
   document.addEventListener("keyup", (e) => {
-    if (typingInField(e)) return;
-    if (e.code === "Space") {
-      e.preventDefault();
-      stopListening();
-    }
+    // Space doesn't "click" a focused control after starting to listen.
+    if (!typingInField(e) && e.code === "Space") e.preventDefault();
   });
 
   core.addEventListener("click", toggleListening);
@@ -1690,7 +1577,6 @@
       serverDefaultStt = h.stt || "auto";
       applySttChoice();
       if (!h.ready && h.setup_hint) showBanner(escapeHtml(h.setup_hint));
-      callBtn.hidden = !h.livekit;
       prepareCues();
       // A command started on the Brain page that this page finishes.
       Rubai.resume(uiHandlers, "/", (reply) => {
