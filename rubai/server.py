@@ -11,6 +11,9 @@
 - POST /api/provider -> switch the brain (claude-code, anthropic, ollama, openai)
 - POST /api/app-tool -> run one app tool (used by Claude Code's MCP process)
 - GET  /api/health  -> app status (provider, ready, models, language, skills)
+- GET  /agent       -> the Agent page: pick the brain and connect plugins
+- /api/agent/brain, /api/model, /api/ollama/* -> brains and local models
+- /api/plugins      -> MCP plugins for the local brains (secrets stay here)
 - GET  /brain       -> the Brain section: 3D map of the Notion notes
 - GET  /api/brain   -> the cached Notion graph and the sync status
 - POST /api/brain/refresh -> read Notion again in the background
@@ -52,6 +55,7 @@ from . import (
     app_control,
     livekit_call,
     pc_link,
+    plugins,
     providers,
     skills,
     spotify,
@@ -135,6 +139,51 @@ class ProviderRequest(BaseModel):
     provider: str = Field(..., max_length=40)
 
 
+class ModelRequest(BaseModel):
+    # "" = the provider's default model.
+    model: str = Field("", max_length=200)
+
+
+class ContextRequest(BaseModel):
+    num_ctx: int = Field(..., ge=2048, le=131072)
+
+
+class PullRequest(BaseModel):
+    model: str = Field(..., pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
+
+
+class PluginRequest(BaseModel):
+    # A ready-made plugin (notion, gmail...) or a custom one.
+    preset: str | None = Field(None, max_length=40)
+    id: str | None = Field(None, max_length=24)
+    name: str | None = Field(None, max_length=40)
+    transport: Literal["stdio", "http"] | None = None
+    command: str | None = Field(None, max_length=300)
+    args: list[str] = Field(default_factory=list, max_length=40)
+    url: str | None = Field(None, max_length=500)
+    # Names of the custom plugin's secrets (environment variables).
+    secret_names: list[str] = Field(default_factory=list, max_length=10)
+    # HTTP server: send the secret TOKEN as "Authorization: Bearer ...".
+    token: bool = False
+    # Secret values: kept in the vault, never sent back.
+    secrets: dict[str, str] = Field(default_factory=dict, max_length=10)
+
+
+class PluginChanges(BaseModel):
+    enabled: bool | None = None
+    disabled_tools: list[str] | None = Field(None, max_length=500)
+    free_tools: list[str] | None = Field(None, max_length=500)
+
+
+class SecretValues(BaseModel):
+    # "" removes a secret.
+    values: dict[str, str] = Field(..., max_length=10)
+
+
+class ImportRequest(BaseModel):
+    names: list[str] = Field(..., min_length=1, max_length=30)
+
+
 class TranscribeResponse(BaseModel):
     text: str
     # True when a partial request was skipped because Whisper was busy.
@@ -155,6 +204,7 @@ def create_app(
     transcriber: Any | None = None,
     store: ConversationStore | None = None,
     notion: BrainSync | None = None,
+    plugin_manager: plugins.PluginManager | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -164,7 +214,10 @@ def create_app(
             app.state.transcriber.preload_in_background()
         # Claude Code starts now, not when you ask the first question.
         prewarm(app.state.brain)
+        # Start the plugins in the background (npx can take a few seconds).
+        app.state.plugins.start()
         yield
+        app.state.plugins.close()
         close = getattr(app.state.brain, "close", None)
         if close:
             close()
@@ -200,6 +253,8 @@ def create_app(
         store=app.state.store,
     )
     app_control.current = app.state.control
+    app.state.plugins = plugin_manager or plugins.PluginManager(settings.home)
+    plugins.current = app.state.plugins
 
     # Where the pc_* tools run: here, or on the PC linked with the PC agent.
     app.state.pc_link = pc_link.PCLink()
@@ -218,6 +273,7 @@ def create_app(
             "providers": providers.provider_infos(brain),
             "model": brain.model_label,
             "models": brain_models(brain),
+            "selected_model": selected_model(brain),
             "ready": ready,
             "setup_hint": hint,
             "language": settings.language,
@@ -282,7 +338,8 @@ def create_app(
             except NotFound as e:
                 raise BrainError(str(e)) from e
             kwargs = {"on_event": on_event} if on_event else {}
-            reply = brain.ask(text, model=req.model or None, **kwargs)
+            model = req.model or selected_model(brain) or None
+            reply = brain.ask(text, model=model, **kwargs)
             # (The AI may just have deleted this conversation, as asked.)
             if key != EPHEMERAL and any(c["id"] == key for c in store.conversations()):
                 store.add_message(key, "user", req.text.strip())
@@ -461,6 +518,139 @@ def create_app(
         switch_provider(req.provider)
         return health()
 
+    @app.post("/api/model")
+    def set_model(req: ModelRequest) -> dict:
+        """Pick the default model of the current brain (kept per provider)."""
+        brain = app.state.brain
+        if req.model and not model_allowed(brain, req.model):
+            raise HTTPException(status_code=400, detail=f"Unknown model {req.model!r}.")
+        providers.save_model(getattr(brain, "provider", brain.backend), req.model)
+        return health()
+
+    # ------------------------------------------------ Agent page: the brain
+    def ollama_brain() -> Any:
+        brain = app.state.brain
+        if getattr(brain, "provider", None) == "ollama":
+            return brain
+        if not hasattr(app.state, "ollama_probe"):
+            app.state.ollama_probe = providers.create_provider("ollama")
+        return app.state.ollama_probe
+
+    @app.get("/api/agent/brain")
+    def agent_brain() -> dict:
+        """Everything the Agent page shows about the brains and their models."""
+        from .ollama import CONTEXT_CHOICES, RECOMMENDED_MODELS
+
+        ollama = ollama_brain()
+        return {
+            **health(),
+            "ollama": {
+                "url": ollama.root,
+                "ready": ollama.status()[0],
+                "hint": ollama.status()[1],
+                "models": ollama.model_details(),
+                "recommended": RECOMMENDED_MODELS,
+                "num_ctx": ollama.num_ctx,
+                "context_choices": CONTEXT_CHOICES,
+            },
+        }
+
+    @app.post("/api/ollama/context")
+    def ollama_context(req: ContextRequest, request: Request) -> dict:
+        local_only(request)
+        providers.save_preference("ollama_num_ctx", req.num_ctx)
+        ollama_brain().num_ctx = req.num_ctx
+        return {"num_ctx": req.num_ctx}
+
+    @app.post("/api/ollama/pull")
+    def ollama_pull(req: PullRequest, request: Request) -> StreamingResponse:
+        """Download an Ollama model, streaming the progress as events."""
+        local_only(request)
+        ollama = ollama_brain()
+
+        def events():
+            for event in ollama.pull(req.model):
+                yield f"data: {json.dumps(event)}\n\n"
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    # ---------------------------------------------- Agent page: the plugins
+    def plugin_error(e: plugins.PluginError) -> HTTPException:
+        return HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/api/plugins")
+    def list_plugins(request: Request) -> dict:
+        local_only(request)
+        return app.state.plugins.describe()
+
+    @app.post("/api/plugins")
+    def add_plugin(req: PluginRequest, request: Request) -> dict:
+        local_only(request)
+        spec = req.model_dump(exclude={"secrets", "secret_names"})
+        spec["secrets"] = req.secret_names
+        try:
+            return app.state.plugins.add(spec, req.secrets)
+        except plugins.PluginError as e:
+            raise plugin_error(e) from e
+
+    @app.patch("/api/plugins/{plugin_id}")
+    def change_plugin(plugin_id: str, req: PluginChanges, request: Request) -> dict:
+        local_only(request)
+        try:
+            return app.state.plugins.update(
+                plugin_id, req.model_dump(exclude_none=True)
+            )
+        except plugins.PluginError as e:
+            raise plugin_error(e) from e
+
+    @app.put("/api/plugins/{plugin_id}/secrets")
+    def plugin_secrets(plugin_id: str, req: SecretValues, request: Request) -> dict:
+        local_only(request)
+        try:
+            return app.state.plugins.set_secrets(plugin_id, req.values)
+        except plugins.PluginError as e:
+            raise plugin_error(e) from e
+
+    @app.post("/api/plugins/{plugin_id}/reconnect")
+    def reconnect_plugin(plugin_id: str, request: Request) -> dict:
+        local_only(request)
+        try:
+            app.state.plugins.connect(plugin_id)
+            return app.state.plugins.describe_one(plugin_id)
+        except plugins.PluginError as e:
+            raise plugin_error(e) from e
+
+    @app.delete("/api/plugins/{plugin_id}")
+    def remove_plugin(plugin_id: str, request: Request) -> dict:
+        local_only(request)
+        try:
+            app.state.plugins.remove(plugin_id)
+        except plugins.PluginError as e:
+            raise plugin_error(e) from e
+        return {"status": "ok"}
+
+    @app.get("/api/plugins/claude-code")
+    def claude_code_servers(request: Request) -> dict:
+        """MCP servers added to Claude Code, that can be imported."""
+        local_only(request)
+        return {"servers": app.state.plugins.claude_code_servers()}
+
+    @app.post("/api/plugins/claude-code")
+    def import_claude_code(req: ImportRequest, request: Request) -> dict:
+        local_only(request)
+        try:
+            return {"added": app.state.plugins.import_claude_code(req.names)}
+        except plugins.PluginError as e:
+            raise plugin_error(e) from e
+
+    @app.get("/agent")
+    def agent_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "agent.html")
+
     @app.post("/api/app-tool")
     def app_tool(req: AppToolRequest) -> dict:
         """Run one app tool for Claude Code's MCP process (see skills/app.py)."""
@@ -566,6 +756,34 @@ def brain_models(brain: Any) -> list[dict[str, str]]:
     if hasattr(brain, "models"):
         return brain.models()
     return model_list(MODEL_CHOICES)
+
+
+def selected_model(brain: Any) -> str:
+    """The model picked in the app for this brain, if it still exists."""
+    model = providers.saved_model(getattr(brain, "provider", brain.backend))
+    try:
+        return model if model and model_allowed(brain, model) else ""
+    except Exception:  # noqa: BLE001 - a model server that is down
+        return ""
+
+
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1", "testserver"}
+
+
+def local_only(request: Request) -> None:
+    """Refuse requests that do not come from the app on this computer.
+
+    Used where a request could start a program or reach a secret (plugins,
+    model downloads). A web page on another site can't call these: its
+    Origin differs, and a DNS-rebinding trick shows up in the Host header.
+    """
+    raw = (request.headers.get("host") or "").lower()
+    host = raw[: raw.find("]") + 1] if raw.startswith("[") else raw.split(":")[0]
+    if host not in LOCAL_HOSTS | {settings.host.lower()} - {"0.0.0.0"}:
+        raise HTTPException(status_code=403, detail="Only from this computer.")
+    origin = request.headers.get("origin")
+    if origin and origin.split("://", 1)[-1] != request.headers.get("host"):
+        raise HTTPException(status_code=403, detail="Only from the R.U.B.A.I app.")
 
 
 def model_allowed(brain: Any, model: str) -> bool:

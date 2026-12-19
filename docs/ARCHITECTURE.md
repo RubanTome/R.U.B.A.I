@@ -47,8 +47,12 @@ rubai/
   brain.py         shared system prompt + Claude API brain (conversation + tool loop)
   claude_code.py   Claude Code brain (runs `claude -p`, resumes the session)
   warm_claude.py   keeps Claude Code running between questions
-  openai_compat.py Ollama / OpenRouter / LM Studio brain (OpenAI chat format)
-  tools.py         runs skills for the API brains, with the confirmation rule
+  openai_compat.py OpenRouter / LM Studio brain (OpenAI chat format)
+  ollama.py        Ollama brain (native API: context window, models, downloads)
+  plugins.py       MCP plugins for the local brains (Notion, Gmail, OneNote...)
+  secrets_store.py the vault for plugin secrets (system keyring or private file)
+  tools.py         runs skills and plugin tools for the API brains, with the
+                   confirmation rule
   permissions.py   what may run on its own, what waits for "yes"
   server.py        HTTP API + serves the interface
   conversations.py saved conversations and folders (SQLite), and switching
@@ -76,6 +80,8 @@ rubai/
 web/               the interface (index.html, style.css, app.js)
   brain.*          the Brain section: 3D map of the Notion notes (three.js)
   brain-voice.js   talking from the Brain page
+  agent.*          the Agent page: pick the brain and connect plugins
+                   (see docs/LOCAL_AGENT.md)
   common.*         shared by every page: token meter, voice commands that
                    move from one page to another
   glass.css        the liquid glass material shared by every page (glass

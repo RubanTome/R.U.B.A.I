@@ -19,7 +19,7 @@ from typing import Any
 
 import anthropic
 
-from . import permissions, skills, tools
+from . import permissions, tools
 from .config import settings
 from .usage import Usage
 
@@ -186,7 +186,7 @@ class ApiBrain:
                 permissions.end_turn(self.workdir)
 
     def _run(self, model: str) -> str:
-        tools = skills.tool_definitions()
+        tool_list = tools.anthropic_tool_definitions()
         for _ in range(MAX_TOOL_ROUNDS):
             request: dict[str, Any] = {
                 "model": model,
@@ -201,8 +201,8 @@ class ApiBrain:
                 # retries it on a suitable fallback model (not offered for Haiku).
                 request["betas"] = ["server-side-fallback-2026-07-01"]
                 request["fallbacks"] = "default"
-            if tools:
-                request["tools"] = tools
+            if tool_list:
+                request["tools"] = tool_list
 
             response = self.client.beta.messages.create(**request)
             self._count(getattr(response, "usage", None))

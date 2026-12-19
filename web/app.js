@@ -1027,7 +1027,8 @@
       opt.textContent = m.label;
       modelSelect.append(opt);
     }
-    const savedModel = localStorage.getItem("rubai.model") || "";
+    // The server remembers the model of each provider (Agent page).
+    const savedModel = typeof h.selected_model === "string" ? h.selected_model : localStorage.getItem("rubai.model") || "";
     modelSelect.value = h.models.some((m) => m.id === savedModel) ? savedModel : "";
   }
 
@@ -1245,6 +1246,7 @@
 
   modelSelect.addEventListener("change", () => {
     localStorage.setItem("rubai.model", modelSelect.value);
+    api("POST", "/api/model", { model: modelSelect.value }).catch(() => {});
   });
 
   sttSelect.addEventListener("change", () => {
@@ -1509,6 +1511,7 @@
       if (![...modelSelect.options].some((o) => o.value === cmd.id)) return;
       modelSelect.value = cmd.id;
       localStorage.setItem("rubai.model", cmd.id);
+      api("POST", "/api/model", { model: cmd.id }).catch(() => {});
     },
     provider: () => refreshHealth().catch(fail),
     // Already started by the server; the Brain page shows its progress.

@@ -27,6 +27,9 @@ class Settings:
     # (empty = the first model installed, see `ollama list`).
     ollama_url: str = os.getenv("RUBAI_OLLAMA_URL", "http://localhost:11434/v1").strip()
     ollama_model: str = os.getenv("RUBAI_OLLAMA_MODEL", "").strip()
+    # Context window given to Ollama models, in tokens (empty = 8192, or the
+    # value picked in the Agent page). Plugins' tools need room.
+    ollama_num_ctx: int = int(os.getenv("RUBAI_OLLAMA_NUM_CTX", "0") or 0)
     # Any OpenAI-compatible server: OpenRouter (https://openrouter.ai/api/v1),
     # LM Studio (http://localhost:1234/v1), vLLM, llama.cpp, OpenAI...
     openai_url: str = os.getenv("RUBAI_OPENAI_URL", "").strip()

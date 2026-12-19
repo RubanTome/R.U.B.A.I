@@ -51,18 +51,9 @@ def _anthropic() -> Any:
 
 
 def _ollama() -> Any:
-    from .openai_compat import OpenAICompatBrain
+    from .ollama import OllamaBrain
 
-    return OpenAICompatBrain(
-        provider="ollama",
-        label="Ollama",
-        base_url=settings.ollama_url,
-        model=settings.ollama_model,
-        setup_hint=(
-            "No Ollama model installed yet. Install Ollama from https://ollama.com, "
-            "then run `ollama pull qwen3` once."
-        ),
-    )
+    return OllamaBrain(num_ctx=load_preferences().get("ollama_num_ctx") or None)
 
 
 def _openai() -> Any:
@@ -150,9 +141,32 @@ def load_preferences() -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def save_provider(provider_id: str) -> None:
-    """Remember the provider picked in the app for the next start."""
-    data = {**load_preferences(), "provider": provider_id}
+def save_preference(key: str, value: Any) -> None:
+    """Remember one choice made in the app for the next start."""
+    data = {**load_preferences(), key: value}
     path = settings.home / PREFERENCES_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def save_provider(provider_id: str) -> None:
+    """Remember the provider picked in the app for the next start."""
+    save_preference("provider", provider_id)
+
+
+def saved_model(provider_id: str) -> str:
+    """The model picked in the app for this provider ("" = its default)."""
+    models = load_preferences().get("models")
+    value = models.get(provider_id) if isinstance(models, dict) else None
+    return value if isinstance(value, str) else ""
+
+
+def save_model(provider_id: str, model: str) -> None:
+    """Remember the model picked for one provider: each brain keeps its own."""
+    models = load_preferences().get("models")
+    models = dict(models) if isinstance(models, dict) else {}
+    if model:
+        models[provider_id] = model
+    else:
+        models.pop(provider_id, None)
+    save_preference("models", models)

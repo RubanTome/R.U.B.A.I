@@ -77,6 +77,11 @@ def decide(tool_name: str, tool_input: Any, workdir: Path) -> dict[str, Any]:
             return {"behavior": "allow"}
     elif is_read_only(tool_name):
         return {"behavior": "allow"}
+    return decide_write(tool_name, workdir)
+
+
+def decide_write(tool_name: str, workdir: Path) -> dict[str, Any]:
+    """A tool known to change something: allowed only after the user's yes."""
     if _approved(workdir):
         return {"behavior": "allow"}
     _write(workdir / PENDING_FILE, {"tool": tool_name, "time": time.time()})

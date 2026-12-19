@@ -16,7 +16,7 @@ import httpx
 from .. import app_control
 from . import skill
 
-PAGES = ["voice", "brain", "settings", "conversations", "exchanges", "close"]
+PAGES = ["voice", "brain", "agent", "settings", "conversations", "exchanges", "close"]
 BRAIN_ACTIONS = [
     "labels_on", "labels_off", "glow_on", "glow_off", "spin_on", "spin_off",
     "whole_brain", "close_note", "lobe", "open_in_notion", "sync",
@@ -82,7 +82,7 @@ def app_open_note(id: str) -> str:  # noqa: A002 - the name the AI sees
 
 @skill("app_go", "Show an app page or panel.", _schema(to=_enum(PAGES)))
 def app_go(
-    to: Literal["voice", "brain", "settings", "conversations", "exchanges", "close"],
+    to: Literal["voice", "brain", "agent", "settings", "conversations", "exchanges", "close"],
 ) -> str:
     return _call("app_go", to=to)
 
