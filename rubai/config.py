@@ -128,6 +128,26 @@ class Settings:
             os.getenv("RUBAI_NOTION_TOKEN") or os.getenv("NOTION_TOKEN") or ""
         ).strip()
 
+    # LiveKit "call" mode (optional, see docs/LIVEKIT.md). The standard
+    # LiveKit variables, shared with the voice agent (rubai/voice_agent.py).
+    @property
+    def livekit_url(self) -> str:
+        return os.getenv("LIVEKIT_URL", "").strip()
+
+    @property
+    def livekit_public_url(self) -> str:
+        """The LiveKit address your browser uses (often wss://... on a server)."""
+        return os.getenv("RUBAI_LIVEKIT_PUBLIC_URL", "").strip() or self.livekit_url
+
+    @property
+    def livekit_api_key(self) -> str:
+        return os.getenv("LIVEKIT_API_KEY", "").strip()
+
+    @property
+    def livekit_api_secret(self) -> str:
+        # Never logged nor sent to the browser: it signs the call tokens.
+        return os.getenv("LIVEKIT_API_SECRET", "").strip()
+
     @property
     def home(self) -> Path:
         """R.U.B.A.I's work folder: Claude Code's session, confirmations, choices."""

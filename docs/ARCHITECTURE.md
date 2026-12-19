@@ -46,6 +46,7 @@ rubai/
   providers.py     the list of brains, the one picked in the app
   brain.py         shared system prompt + Claude API brain (conversation + tool loop)
   claude_code.py   Claude Code brain (runs `claude -p`, resumes the session)
+  warm_claude.py   keeps Claude Code running between questions
   openai_compat.py Ollama / OpenRouter / LM Studio brain (OpenAI chat format)
   tools.py         runs skills for the API brains, with the confirmation rule
   permissions.py   what may run on its own, what waits for "yes"
@@ -62,6 +63,8 @@ rubai/
   spotify.py       Spotify search and playback (Web API, PKCE sign-in)
   stt.py           local speech-to-text (Whisper)
   tts.py           natural voices (edge-tts)
+  livekit_call.py  call mode: LiveKit tokens for the browser (docs/LIVEKIT.md)
+  voice_agent.py   call mode: the LiveKit voice agent, relays to the server
   notion_graph.py  the Brain: reads Notion (pages, mentions, relations) into
                    a cached graph, synced in the background
   skills/          skills Claude can use

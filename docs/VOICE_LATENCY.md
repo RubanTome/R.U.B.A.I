@@ -33,32 +33,31 @@ spoken earlier.
 - Brains that don't stream yet (Claude API, Ollama, OpenAI-compatible) work as
   before: the answer is spoken when it is complete.
 
-## Why not LiveKit (for now)
+## Claude Code kept running
+
+Before each answer, `claude -p` had to start: Node.js, settings, MCP servers.
+Measured here: about 1.9 s per question before Claude even sees it (often
+more on Windows). R.U.B.A.I now keeps Claude Code open between questions in
+stream-json mode (`rubai/warm_claude.py`) and starts it in advance when the
+server starts, after a reset or when you open a conversation. Measured: that
+wait drops to about 0.05 s. A new process is only started when the command
+line must change: another model, or a connector this conversation didn't use
+yet (Notion, Gmail...). `RUBAI_WARM_CLAUDE=0` goes back to one process per
+question.
+
+## LiveKit
 
 [LiveKit](https://livekit.io) is an open source WebRTC server plus an
-"Agents" framework (Python) that runs the STT → LLM → TTS pipeline with
-streaming, voice activity detection and turn detection. It is what
-ChatGPT's voice mode uses to carry audio between your phone and OpenAI's
-servers. We looked at it closely; for R.U.B.A.I today it would not make
-answers faster or cheaper:
+"Agents" framework that runs the STT → LLM → TTS pipeline with streaming,
+voice activity detection and interruptions. It is what ChatGPT's voice mode
+uses to carry audio between your phone and OpenAI's servers.
 
-- **Its speed comes from streaming**, which is what was added here without
-  it. Its other gain, WebRTC transport over the Internet, does not help when
-  the browser and the server are on the same laptop.
-- **Speech to text would move off the browser.** LiveKit agents transcribe on
-  the server: with no paid cloud STT, that means Whisper on the laptop's
-  CPU, slower and heavier than the browser's own recognition you use today.
-- **More to run on the laptop:** a LiveKit server (a separate program), an
-  agent worker process, a voice activity model, and a WebRTC client in the
-  page. More memory and CPU, not less.
-- **Tokens do not change:** they depend on the brain and the prompt, not on
-  how audio travels.
-
-LiveKit becomes interesting if R.U.B.A.I has to be reached **remotely** (a
-phone talking to a home server, or a phone call), or for hands-free
-conversation with barge-in and automatic turn detection. It can then be added
-as a separate mode, self-hosted (`livekit-server --dev`), reusing the same
-brains and voices.
+On one laptop it would not make answers faster: its speed comes from
+streaming, done above without it, and WebRTC only helps when the audio
+crosses the Internet. It is now available as the optional **call mode**, for
+a R.U.B.A.I running on a server: see [LIVEKIT.md](LIVEKIT.md). Tokens are the
+same in both modes: they depend on the brain and the prompt, not on how audio
+travels.
 
 ## The voice
 
@@ -71,8 +70,5 @@ be picked in Settings → Voice.
 
 ## Next steps
 
-- Keep one Claude Code process running between questions
-  (`--input-format stream-json`) instead of starting `claude -p` each time,
-  to save its start-up time.
 - Stream the answers of the other brains too.
 - Stream each sentence's audio (play the MP3 while it is generated).
