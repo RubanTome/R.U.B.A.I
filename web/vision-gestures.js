@@ -11,9 +11,10 @@
    - Frame: both hands make an "L" (thumb and index out, other fingers
      folded), like a film director framing a shot. Held still for a moment,
      the rectangle between the four fingertips becomes a chat window.
-   - Point: one index finger out. Rest it on a window for a moment to grab
-     it, then the window follows the finger like a finger on a touch screen.
-     Open or close the hand to let it go. */
+   - Point: one index finger out moves a cursor. Rest it on a button or a
+     link for a moment to click it; rest it on a window to grab it, then the
+     window follows the finger like on a touch screen. Open or close the hand
+     to let it go. */
 (function (root) {
   "use strict";
 
@@ -30,6 +31,8 @@
     frameMinHeight: 0.12, // and of its height
     rearmMs: 450, // after a window opens, drop the frame this long to make another
     grabDwellMs: 380, // rest the finger on a window this long to grab it
+    clickDwellMs: 750, // and on a button or a link this long to click it
+    frames: true, // false: no frame gesture (pages without chat windows)
     releaseMs: 220, // a pointing hand lost this long lets the window go
     smoothing: 0.45, // 0..1, how much of the new finger position is taken each frame
   };
@@ -102,12 +105,14 @@
   }
 
   // Follows the hands frame after frame and says what happens.
-  //   hitTest(x, y): the id of the window under that point, or null.
+  //   hitTest(x, y): what is under that point: {id, kind: "grab" | "click"},
+  //   or just an id (a window to grab), or null.
   // update(hands, now, size) returns a list of events:
   //   {type: "frame", box}            open a chat window in this box
   //   {type: "grab", id, x, y}        a window is grabbed at the finger
   //   {type: "move", id, x, y}        the finger moved, the window follows
   //   {type: "release", id}           the window is let go
+  //   {type: "click", id, x, y}       click what the finger rested on
   // and `state` says what to draw: the finger cursor, the frame being held.
   class GestureTracker {
     constructor({ hitTest = () => null, options = {} } = {}) {
@@ -124,6 +129,7 @@
       this.pointSeen = 0;
       this.hover = null; // {id, since}
       this.grabbed = null; // window id
+      this.clicked = null; // clicked target: no second click before leaving it
       this.state = { hands: 0, cursor: null, dwell: 0, grabbed: null, frame: null, progress: 0 };
     }
 
@@ -133,7 +139,7 @@
       this.state.hands = poses.length;
 
       // Frame (two hands): takes over pointing while it is made.
-      const box = poses.length >= 2 ? frameBox(poses[0], poses[1], size, this.o) : null;
+      const box = this.o.frames && poses.length >= 2 ? frameBox(poses[0], poses[1], size, this.o) : null;
       this.trackFrame(box, now, size, events);
 
       // Point (one index finger). Two L hands never point.
@@ -199,6 +205,7 @@
         if (this.grabbed !== null) events.push({ type: "release", id: this.grabbed });
         this.grabbed = null;
         this.hover = null;
+        this.clicked = null;
         Object.assign(this.state, { cursor: null, dwell: 0, grabbed: null });
         return;
       }
@@ -207,18 +214,31 @@
       if (this.grabbed !== null) {
         if (pose) events.push({ type: "move", id: this.grabbed, x, y });
       } else if (pose) {
-        const id = this.hitTest(x, y);
-        if (id === null || id === undefined) this.hover = null;
-        else if (!this.hover || this.hover.id !== id) this.hover = { id, since: now };
-        else if (now - this.hover.since >= o.grabDwellMs) {
-          this.grabbed = id;
+        let target = this.hitTest(x, y);
+        if (target !== null && target !== undefined && typeof target !== "object") target = { id: target, kind: "grab" };
+        const id = target ? target.id : null;
+        if (id !== this.clicked) this.clicked = null;
+        if (id === null || id === undefined || id === this.clicked) this.hover = null;
+        else if (!this.hover || this.hover.id !== id) this.hover = { id, kind: target.kind, since: now };
+        else if (now - this.hover.since >= this.dwellFor(this.hover.kind)) {
           this.hover = null;
-          events.push({ type: "grab", id, x, y });
+          if (target.kind === "click") {
+            this.clicked = id;
+            events.push({ type: "click", id, x, y });
+          } else {
+            this.grabbed = id;
+            events.push({ type: "grab", id, x, y });
+          }
         }
       }
       this.state.cursor = { x, y };
       this.state.grabbed = this.grabbed;
-      this.state.dwell = this.grabbed !== null ? 1 : this.hover ? Math.min(1, (now - this.hover.since) / o.grabDwellMs) : 0;
+      this.state.dwell = this.grabbed !== null ? 1 : this.hover ? Math.min(1, (now - this.hover.since) / this.dwellFor(this.hover.kind)) : 0;
+      this.state.kind = this.grabbed !== null ? "grab" : this.hover ? this.hover.kind : null;
+    }
+
+    dwellFor(kind) {
+      return kind === "click" ? this.o.clickDwellMs : this.o.grabDwellMs;
     }
 
     // A window was closed: forget it if the finger holds it.
