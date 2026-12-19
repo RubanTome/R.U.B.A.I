@@ -49,3 +49,20 @@ Conversations panel of the Voice page. Answers are read aloud when the voice is 
 - Internet the first time: the MediaPipe library (jsDelivr) and the hand
   model (Google storage, about 8 MB) are downloaded by the browser, then cached.
 - Good light and your hands fully in view work best.
+
+## Speed and smoothness
+
+The Vision bar shows the tracked frames per second, where the hand model
+runs (**GPU** or **CPU**) and its time per frame.
+
+- The camera is asked for 640×360 at 30 fps: MediaPipe shrinks the image to
+  about 200 px anyway, so a bigger image only costs time.
+- The hands, the cursor and the frame are drawn without canvas shadows, and
+  the glass over the live camera is tinted instead of blurred: both used to
+  take GPU time from the tracking on every frame.
+- The points are smoothed with a One Euro filter: steady when the hand is
+  still, no lag when it moves fast.
+- If the bar says **CPU**, turn on hardware acceleration in the browser
+  (Brave/Chrome/Edge: Settings, System, "Use graphics acceleration when
+  available") and restart it.
+- A webcam slows down in dim light (longer exposure): good light keeps 30 fps.
