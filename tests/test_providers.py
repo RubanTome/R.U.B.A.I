@@ -56,7 +56,11 @@ def test_claude_code_state_round_trip(tmp_path):
     brain.session_id = "abc"
     brain.connectors = {"Notion"}
     state = brain.export_state()
-    assert state == {"session_id": "abc", "connectors": ["Notion"]}
+    assert state == {
+        "session_id": "abc",
+        "connectors": ["Notion"],
+        "notion_pages": False,
+    }
 
     other = ClaudeCodeBrain(executable="claude", workdir=tmp_path)
     other.import_state(state)

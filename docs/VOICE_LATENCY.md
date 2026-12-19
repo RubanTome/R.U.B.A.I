@@ -71,6 +71,23 @@ line must change: another model, or a connector this conversation didn't use
 yet (Notion, Gmail...). `RUBAI_WARM_CLAUDE=0` goes back to one process per
 question.
 
+## Calendar questions
+
+A calendar question used to cost about 8 s of "brain" time: Claude Code
+restarted to load the Notion connector (~4 s on a laptop), then took three
+model calls (ToolSearch, read the agenda, answer). Now:
+
+- **A second process is kept ready with Notion** (`RUBAI_PREWARM_CONNECTORS`,
+  default `Notion`, `none` = off). The first calendar question of a
+  conversation uses it at once instead of restarting Claude Code. It is
+  started again after each answer, in the background.
+- **Calendar tools are sent at once** (`RUBAI_CALENDAR_FAST`, default on).
+  When the question is only about the calendar, every other Notion tool is
+  hidden and tool search is turned off for that process, so Claude reads the
+  agenda in its first call: one round trip less. A question about Notion
+  pages (note, page, task, project...) still loads every Notion tool through
+  ToolSearch.
+
 ## LiveKit
 
 [LiveKit](https://livekit.io) is an open source WebRTC server plus an

@@ -1,6 +1,7 @@
 import json
 import subprocess
 from datetime import datetime, timedelta, timezone
+from fnmatch import fnmatch
 from types import SimpleNamespace
 
 import pytest
@@ -476,10 +477,11 @@ class WarmFakeRunner(FakeRunner):
     def __init__(self, *outputs):
         super().__init__(*outputs)
         self.prewarmed = []
+        self.spares = []
         self.closed = False
 
-    def prewarm(self, args, cwd, env):
-        self.prewarmed.append(args)
+    def prewarm(self, args, cwd, env, spare=False):
+        (self.spares if spare else self.prewarmed).append((args, env))
 
     def close(self):
         self.closed = True
@@ -491,15 +493,57 @@ def test_next_question_is_prepared_in_advance(tmp_path):
     brain.prewarm()
     # The process started in advance has the command line of the question.
     brain.ask("hello")
-    assert runner.prewarmed[-1] == runner.calls[0].args
+    assert runner.prewarmed[-1][0] == runner.calls[0].args
     # A new conversation: prepared without --resume, with the model in use.
     brain.ask("again", model="haiku")
     brain.reset()
-    assert "--resume" not in runner.prewarmed[-1]
-    assert runner.prewarmed[-1][runner.prewarmed[-1].index("--model") + 1] == "haiku"
+    args = runner.prewarmed[-1][0]
+    assert "--resume" not in args
+    assert args[args.index("--model") + 1] == "haiku"
     # A saved conversation: prepared with its session.
     brain.import_state({"session_id": "sess-9"})
-    args = runner.prewarmed[-1]
+    args = runner.prewarmed[-1][0]
     assert args[args.index("--resume") + 1] == "sess-9"
     brain.close()
     assert runner.closed
+
+
+def test_a_second_process_is_kept_ready_with_notion(tmp_path):
+    runner = WarmFakeRunner(ok("Hi"))
+    brain = ClaudeCodeBrain(executable="claude", workdir=tmp_path, runner=runner)
+    brain.prewarm()
+    main_args, _ = runner.prewarmed[-1]
+    spare_args, spare_env = runner.spares[-1]
+    assert "claude_ai_Notion" in str(denied_servers_of(main_args))
+    assert "claude_ai_Notion" not in str(denied_servers_of(spare_args))
+    # Ready for a calendar question: calendar tools sent at once.
+    assert spare_env["ENABLE_TOOL_SEARCH"] == "false"
+    # Once Notion is part of the conversation, no second process is needed.
+    brain.ask("Qu'est-ce que j'ai demain ?")
+    count = len(runner.spares)
+    brain._prewarm_spare()
+    assert len(runner.spares) == count
+
+
+def denied_servers_of(args):
+    settings_json = json.loads(args[args.index("--settings") + 1])
+    return [d["serverName"] for d in settings_json["deniedMcpServers"]]
+
+
+def test_calendar_questions_skip_tool_search(tmp_path):
+    brain, runner = make(tmp_path, ok("Rien"), ok("Ok"))
+    brain.ask("Qu'est-ce que j'ai demain ?")
+    call = runner.calls[0]
+    assert call.env["ENABLE_TOOL_SEARCH"] == "false"
+    hidden = call.args[call.args.index("--disallowedTools") + 1].split(",")
+    tool = "mcp__claude_ai_Notion__"
+    assert not any(fnmatch(tool + "notion-calendar-list-events", p) for p in hidden)
+    assert not any(fnmatch(tool + "notion-calendar-create-events", p) for p in hidden)
+    for name in ("notion-search", "notion-fetch", "notion-create-pages", "notion-x"):
+        assert any(fnmatch(tool + name, p) for p in hidden), name
+    # A question about Notion pages: every Notion tool, through ToolSearch.
+    brain.ask("Ajoute une note dans Notion")
+    call = runner.calls[1]
+    assert "ENABLE_TOOL_SEARCH" not in call.env
+    hidden = call.args[call.args.index("--disallowedTools") + 1].split(",")
+    assert not any(fnmatch(tool + "notion-search", p) for p in hidden)
