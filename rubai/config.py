@@ -93,6 +93,12 @@ class Settings:
         "no",
         "off",
     }
+    # After an action that needs no answer back (open a site, play music...),
+    # the answer ends with the sentence written before the tool call: no
+    # second model call (see turn_end.py). false = always one more call.
+    end_after_action: bool = os.getenv(
+        "RUBAI_END_AFTER_ACTION", "true"
+    ).strip().lower() not in {"0", "false", "no", "off"}
     # Calendar questions load the Notion calendar tools at once, without the
     # ToolSearch step: one round trip less. false = always use ToolSearch.
     calendar_fast: bool = os.getenv(

@@ -10,6 +10,7 @@
 - /api/conversations, /api/folders -> saved conversations, in folders
 - POST /api/provider -> switch the brain (claude-code, anthropic, ollama, openai)
 - POST /api/app-tool -> run one app tool (used by Claude Code's MCP process)
+- POST /api/turn-hook -> Claude Code asks if an action ends the answer
 - GET  /api/health  -> app status (provider, ready, models, language, skills)
 - GET  /agent       -> the Agent page: pick the brain and connect plugins
 - /api/agent/brain, /api/model, /api/ollama/* -> brains and local models
@@ -740,6 +741,24 @@ def create_app(
     def app_tool(req: AppToolRequest) -> dict:
         """Run one app tool for Claude Code's MCP process (see skills/app.py)."""
         return {"text": app.state.control.call(req.tool, req.arguments)}
+
+    @app.post("/api/turn-hook")
+    async def turn_hook(request: Request) -> dict:
+        """Claude Code's hook after an action: end the answer there?
+
+        See turn_end.py. Only from this computer (Claude Code runs here).
+        """
+        client = request.client.host if request.client else ""
+        if not pc_link.is_loopback(client):
+            raise HTTPException(status_code=403, detail="Only from this computer.")
+        try:
+            payload = await request.json()
+        except ValueError:
+            return {}
+        hook = getattr(app.state.brain, "turn_hook", None)
+        if not hook or not isinstance(payload, dict):
+            return {}
+        return hook(payload)
 
     # ------------------------------------------------------------ PC control
     @app.post("/api/pc-tool")

@@ -225,3 +225,20 @@ def test_skill_that_changes_something_waits_for_yes(risky_skill, rubai_home):
     assert brain.ask("oui") == "Envoyée."
     assert risky_skill == [1]
     assert not (rubai_home / permissions.APPROVAL_FILE).exists()
+
+
+def test_an_action_said_first_ends_the_answer(monkeypatch):
+    monkeypatch.setattr(skills.get_skill("app_go"), "run", lambda to: "Showing it.")
+    server = FakeServer(reply("Voilà.", tool_calls=[call("app_go", '{"to": "brain"}')]))
+    brain = make(server)
+    assert brain.ask("Montre le cerveau") == "Voilà."
+    assert len(server.requests) == 1
+
+
+def test_an_action_without_a_sentence_goes_on(monkeypatch):
+    monkeypatch.setattr(skills.get_skill("app_go"), "run", lambda to: "Showing it.")
+    server = FakeServer(
+        reply(tool_calls=[call("app_go", '{"to": "brain"}')]), reply("Voilà.")
+    )
+    assert make(server).ask("Montre le cerveau") == "Voilà."
+    assert len(server.requests) == 2

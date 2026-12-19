@@ -73,9 +73,13 @@ def test_answer_and_command_line(tmp_path, monkeypatch):
     assert "--resume" not in call.args
     # Never bill an API account: the key must not reach Claude Code.
     assert "ANTHROPIC_API_KEY" not in call.env
-    prompt = (tmp_path / "system-prompt.txt").read_text(encoding="utf-8")
+    # No connector for "Hi": the prompt without the connectors paragraph.
+    prompt_file = call.args[call.args.index("--system-prompt-file") + 1]
+    assert prompt_file.endswith("system-prompt.txt")
+    assert "ToolSearch" not in (tmp_path / "system-prompt.txt").read_text("utf-8")
+    prompt = (tmp_path / "system-prompt-connectors.txt").read_text(encoding="utf-8")
     # Connector tools are loaded one by one by exact name, not by keywords.
-    assert '"select:<exact tool name>"' in prompt
+    assert '"select:<exact name>"' in prompt
     mcp = json.loads((tmp_path / "mcp.json").read_text(encoding="utf-8"))
     assert mcp["mcpServers"]["rubai"]["args"] == ["-m", "rubai.skills.mcp_server"]
     assert mcp["mcpServers"]["rubai"]["env"]["RUBAI_WORKDIR"] == str(tmp_path)
@@ -89,8 +93,11 @@ def test_connectors_are_loaded_and_checked(tmp_path):
     assert "--strict-mcp-config" not in args
     # ...but every call goes through R.U.B.A.I's permission check.
     assert args[args.index("--permission-prompt-tool") + 1] == "mcp__rubai__approve"
-    prompt = (tmp_path / "system-prompt.txt").read_text(encoding="utf-8")
-    assert "confirm" in prompt
+    # A connector is loaded: the prompt explains how to use its tools.
+    prompt_file = args[args.index("--system-prompt-file") + 1]
+    assert prompt_file.endswith("system-prompt-connectors.txt")
+    prompt = (tmp_path / "system-prompt-connectors.txt").read_text(encoding="utf-8")
+    assert "says yes" in prompt
 
 
 def test_a_yes_approves_the_pending_action_for_one_answer(tmp_path):
@@ -562,3 +569,95 @@ def test_a_long_pause_starts_the_next_conversation_in_advance(tmp_path):
     assert brain.session_id is None
     assert "--resume" not in runner.prewarmed[-1][0]
     brain.close()
+
+
+def stream(*events):
+    return [{"type": "stream_event", "event": e} for e in events]
+
+
+def action_answer(text, tool_id="toolu_1", tool="mcp__rubai__pc_open"):
+    """Claude writes a sentence, then calls an action tool, in one message."""
+    events = [{"type": "message_start", "message": {"usage": {"input_tokens": 9}}}]
+    if text:
+        events += [
+            {"type": "content_block_start", "content_block": {"type": "text"}},
+            {
+                "type": "content_block_delta",
+                "delta": {"type": "text_delta", "text": text},
+            },
+        ]
+    events += [
+        {
+            "type": "content_block_start",
+            "content_block": {"type": "tool_use", "id": tool_id, "name": tool},
+        },
+        {"type": "message_stop"},
+    ]
+    return stream(*events)
+
+
+def test_hook_is_set_on_the_action_tools(tmp_path):
+    brain, runner = make(tmp_path, ok("ok"))
+    brain.ask("Bonjour")
+    args = runner.calls[0].args
+    extra = json.loads(args[args.index("--settings") + 1])
+    (entry,) = extra["hooks"]["PostToolUse"]
+    assert "pc_open" in entry["matcher"] and "pc_find_files" not in entry["matcher"]
+    (hook,) = entry["hooks"]
+    assert hook["type"] == "http"
+    assert hook["url"].endswith("/api/turn-hook")
+
+
+def test_hook_can_be_turned_off(tmp_path, monkeypatch):
+    import dataclasses
+
+    from rubai import claude_code
+
+    off = dataclasses.replace(claude_code.settings, end_after_action=False)
+    monkeypatch.setattr(claude_code, "settings", off)
+    brain, runner = make(tmp_path, ok("ok"))
+    brain.ask("Bonjour")
+    args = runner.calls[0].args
+    assert "hooks" not in json.loads(args[args.index("--settings") + 1])
+
+
+def test_answer_ends_after_an_action_with_its_sentence(tmp_path):
+    payload = {
+        "tool_use_id": "toolu_1",
+        "tool_name": "mcp__rubai__pc_open",
+        "tool_input": {"target": "anthropic.com"},
+        "tool_response": "Opened https://anthropic.com in the browser.",
+    }
+    seen = {}
+
+    class Runner(FakeRunner):
+        def __call__(self, args, on_line, **kwargs):
+            out = self.outputs[0]
+            # Feed the events, ask the hook as Claude Code would, then end.
+            for line in out[:-1]:
+                on_line(json.dumps(line))
+            seen["hook"] = brain.turn_hook(payload)
+            on_line(json.dumps(out[-1]))
+            self.outputs.pop(0)
+            return SimpleNamespace(stderr="", returncode=0)
+
+    result = {**ok(""), "num_turns": 2, "terminal_reason": "hook_stopped"}
+    runner = Runner(action_answer("Voilà, c'est ouvert.") + [result])
+    brain = ClaudeCodeBrain(executable="claude", workdir=tmp_path, runner=runner)
+    # The reply is the sentence streamed before the tool call.
+    assert brain.ask("Ouvre le site d'Anthropic") == "Voilà, c'est ouvert."
+    assert seen["hook"] == {"continue": False, "stopReason": "Done."}
+    assert brain.last_steps == 1
+
+
+def test_answer_goes_on_when_nothing_was_said_first(tmp_path):
+    brain, _ = make(tmp_path, action_answer("") + [ok("Voilà.")])
+    brain.ask("Ouvre le site d'Anthropic")
+    payload = {
+        "tool_use_id": "toolu_1",
+        "tool_name": "mcp__rubai__pc_open",
+        "tool_input": {"target": "anthropic.com"},
+        "tool_response": "Opened https://anthropic.com in the browser.",
+    }
+    assert brain.turn_hook(payload) == {}
+    assert brain.turn_hook({}) == {}
