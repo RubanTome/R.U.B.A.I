@@ -52,12 +52,11 @@ After each spoken answer, the counter in the bottom-left corner shows
 
 ## Quick acknowledgment
 
-ChatGPT's voice mode feels instant partly because it reacts at once. When
-the first words of the answer aren't ready 0.45 s after you spoke,
+Off by default. When it is on (Settings → Voice → **Quick acknowledgment**)
+and the first words of the answer aren't ready 0.45 s after you spoke,
 R.U.B.A.I says a short "D'accord." / "Je regarde." in its own voice, then the
 answer follows. The few cue sentences are generated once per voice when the
-page opens and kept in memory: no tokens, no wait. Settings → Voice →
-**Quick acknowledgment** turns it off. The `⏱` timer still measures the
+page opens and kept in memory: no tokens, no wait. The `⏱` timer still measures the
 first word of the real answer.
 
 ## Claude Code kept running

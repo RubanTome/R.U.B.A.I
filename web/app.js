@@ -492,7 +492,8 @@
   let lastCue = -1;
 
   function cueOn() {
-    return localStorage.getItem("rubai.cue") !== "off";
+    // Off unless you turn it on: a filler sentence is no substitute for speed.
+    return localStorage.getItem("rubai.cue") === "on";
   }
 
   const cueToggle = $("cue-toggle");
