@@ -51,6 +51,10 @@ from livekit.agents import (
 )
 from livekit.agents.language import LanguageCode
 
+# Imported here, on the main thread: LiveKit refuses to register a plugin from
+# another thread, and on Windows the agent loads its jobs in threads.
+from livekit.plugins import silero
+
 from .config import settings
 from .voice_agent_names import VOICE_ATTRIBUTE
 
@@ -294,8 +298,6 @@ def make_session(client: httpx.AsyncClient, vad: Any, voice: str | None) -> Any:
 
 def load_vad(proc: JobProcess) -> None:
     """Loaded once per worker process, before any call."""
-    from livekit.plugins import silero
-
     proc.userdata["vad"] = silero.VAD.load()
 
 
