@@ -158,7 +158,9 @@
     return false;
   }
 
+  // Off in the settings, or the question was typed (typed = written answer).
   function readAloud() {
+    if (sessionStorage.getItem("rubai.typed") === "1") return false;
     return localStorage.getItem("rubai.readAloud") !== "off";
   }
 
