@@ -16,7 +16,10 @@
      window follows the finger like on a touch screen. Open or close the hand
      to let it go.
    - Fling: while holding a window, throw it hard to the left or the right
-     and it flies off and closes, like swiping away a card. */
+     and it flies off and closes, like swiping away a card.
+   - Circle (only while the voice assistant listens, option `circles`): both
+     hands make a ring, index tips touching on top and thumb tips touching
+     below. Held a moment, it marks the spot where a picture will show. */
 (function (root) {
   "use strict";
 
@@ -42,6 +45,11 @@
     flingLostSpeed: 0.7, // lower bar when the hand vanished mid-throw (motion blur)
     flingMinDistance: 0.1, // and it must travel at least this (share of the stage width)
     flingStraightness: 1.8, // horizontal travel at least this many times the vertical one
+    circles: false, // true: the two-hand circle gesture (Vision, while the assistant listens)
+    circleHoldMs: 450, // keep the circle still this long to mark the spot
+    circleTouch: 0.6, // index tips (and thumb tips) closer than this many palms
+    circleHole: 0.5, // and an opening of at least this many palms between them
+    circleMinSize: 0.08, // smallest circle, share of the stage width
   };
 
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -81,7 +89,32 @@
       pointing: indexOut && othersFolded,
       tip: points[INDEX_TIP],
       thumb: points[THUMB_TIP],
+      points,
     };
+  }
+
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+  // The ring made by two hands (index tips touching, thumb tips touching,
+  // an opening between them), as a square box around it, or null.
+  function circleBox(a, b, size, o = DEFAULTS) {
+    const palm = (a.palm + b.palm) / 2;
+    if (dist(a.tip, b.tip) > o.circleTouch * palm) return null;
+    if (dist(a.thumb, b.thumb) > o.circleTouch * palm) return null;
+    // Index and thumb of the same hand apart: there is a hole in the middle.
+    const top = mid(a.tip, b.tip), bottom = mid(a.thumb, b.thumb);
+    if (dist(top, bottom) < o.circleHole * palm) return null;
+    // Two hands side by side, not one on top of the other.
+    const sideA = a.points[INDEX_MCP], sideB = b.points[INDEX_MCP];
+    if (dist(sideA, sideB) < o.circleHole * palm) return null;
+    const ring = [2, 3, 4, 5, 6, 7, 8].flatMap((i) => [a.points[i], b.points[i]]);
+    const xs = ring.map((p) => p.x), ys = ring.map((p) => p.y);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    // The hole, not the hands around it: a bit smaller than the ring.
+    const d = 0.9 * Math.max(dist(top, bottom), dist(sideA, sideB));
+    if (d < o.circleMinSize * size.width) return null;
+    return { x: cx - d / 2, y: cy - d / 2, width: d, height: d };
   }
 
   // The rectangle framed by two L hands, or null.
@@ -122,6 +155,7 @@
   //   {type: "click", id, x, y}       click what the finger rested on
   //   {type: "fling", id, direction}  the held window was thrown "left" or "right":
   //                                   close it (it is let go, no "release" follows)
+  //   {type: "circle", box}           the hands held a circle there (option circles)
   // and `state` says what to draw: the finger cursor, the frame being held.
   class GestureTracker {
     constructor({ hitTest = () => null, options = {} } = {}) {
@@ -132,6 +166,7 @@
 
     reset() {
       this.frame = null; // {box, anchor, since, seen}
+      this.circle = null; // {box, anchor, since, seen, sent}
       this.armed = true;
       this.lastBoxAt = -Infinity;
       this.cursor = null; // smoothed finger {x, y}
@@ -141,7 +176,7 @@
       this.clicked = null; // clicked target: no second click before leaving it
       this.trail = []; // recent finger positions {x, y, t} while a window is held
       this.swipe = null; // the last throw measured: {direction, speed, distance}
-      this.state = { hands: 0, cursor: null, dwell: 0, grabbed: null, frame: null, progress: 0 };
+      this.state = { hands: 0, cursor: null, dwell: 0, grabbed: null, frame: null, progress: 0, circle: null, circleProgress: 0 };
     }
 
     update(hands, now, size) {
@@ -149,17 +184,51 @@
       const poses = hands.map((h) => handPose(h.points || h));
       this.state.hands = poses.length;
 
+      // Circle (two hands in a ring): takes over the other gestures.
+      const ring = this.o.circles && poses.length >= 2 ? circleBox(poses[0], poses[1], size, this.o) : null;
+      this.trackCircle(ring, now, size, events);
+
       // Frame (two hands): takes over pointing while it is made.
-      const box = this.o.frames && poses.length >= 2 ? frameBox(poses[0], poses[1], size, this.o) : null;
+      const box = !ring && this.o.frames && poses.length >= 2 ? frameBox(poses[0], poses[1], size, this.o) : null;
       this.trackFrame(box, now, size, events);
 
       // Point (one index finger). Two L hands never point.
       let pointer = null;
-      if (!box && !this.frame && !(poses.length >= 2 && poses.every((p) => p.lShape))) {
+      if (!ring && !this.circle && !box && !this.frame && !(poses.length >= 2 && poses.every((p) => p.lShape))) {
         pointer = poses.find((p) => p.pointing && !p.lShape) || poses.find((p) => p.pointing) || null;
       }
       this.trackPointer(pointer, now, events, size);
       return events;
+    }
+
+    // Like the frame: held still for circleHoldMs, then one "circle" event.
+    // Moved and held again elsewhere, it sends another one.
+    trackCircle(box, now, size, events) {
+      const o = this.o;
+      if (!box) {
+        if (this.circle && now - this.circle.seen > o.frameGraceMs) this.circle = null;
+      } else {
+        const diagonal = Math.hypot(size.width, size.height);
+        if (!this.circle || boxDrift(box, this.circle.anchor) > o.frameDrift * diagonal) {
+          this.circle = { box, anchor: box, since: now, seen: now, sent: false };
+        } else {
+          const k = 0.35, c = this.circle.box;
+          this.circle.box = {
+            x: c.x + (box.x - c.x) * k,
+            y: c.y + (box.y - c.y) * k,
+            width: c.width + (box.width - c.width) * k,
+            height: c.height + (box.height - c.height) * k,
+          };
+          this.circle.seen = now;
+        }
+        const progress = Math.min(1, (now - this.circle.since) / o.circleHoldMs);
+        if (progress >= 1 && !this.circle.sent) {
+          this.circle.sent = true;
+          events.push({ type: "circle", box: { ...this.circle.box } });
+        }
+      }
+      this.state.circle = this.circle ? this.circle.box : null;
+      this.state.circleProgress = this.circle ? Math.min(1, (now - this.circle.since) / o.circleHoldMs) : 0;
     }
 
     trackFrame(box, now, size, events) {
@@ -310,7 +379,7 @@
     }
   }
 
-  const api = { handPose, frameBox, GestureTracker, DEFAULTS };
+  const api = { handPose, frameBox, circleBox, GestureTracker, DEFAULTS };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.RubaiGestures = api;
 })(typeof window !== "undefined" ? window : globalThis);
