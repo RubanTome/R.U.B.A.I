@@ -201,7 +201,7 @@ class AppControl:
         self._providers = providers
         self._switch_provider = switch_provider
         self._store = store
-        self._find_images = find_images
+        self.find_images = find_images
         self._lock = threading.Lock()
         # State of the answer being written: see begin() and finish().
         self.ui: list[dict[str, Any]] = []
@@ -515,9 +515,12 @@ class AppControl:
         query = query.strip()
         if not query:
             return "Give what to look for."
-        pictures = self._find_images(query)
+        pictures = self.find_images(query)
         if not pictures:
-            return f"No picture found for {query!r}."
+            return (
+                f"No picture found for {query!r} (web picture search failed). "
+                "Don't open a browser: say so, or try a simpler query."
+            )
         if "page=vision" not in self.screen:
             self._push(do="navigate", to="/vision")
         self._push(do="vision_image", query=query, pictures=pictures)

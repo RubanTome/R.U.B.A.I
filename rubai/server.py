@@ -17,6 +17,7 @@
 - /api/plugins      -> MCP plugins for the local brains (secrets stay here)
 - GET  /brain       -> the Brain section: 3D map of the Notion notes
 - GET  /vision      -> the Vision page: hand gestures through the webcam
+- GET  /api/image-search?q= -> the web pictures app_show_image would show
 - GET  /api/brain   -> the cached Notion graph and the sync status
 - POST /api/brain/refresh -> read Notion again in the background
 """
@@ -302,6 +303,12 @@ def create_app(
     app.state.pc_link = pc_link.PCLink()
     pc_link.current = app.state.pc_link
     internal_token = pc_link.create_internal_token()
+
+    # To check the picture search by hand (the server log says which source
+    # answered or failed).
+    @app.get("/api/image-search")
+    def image_search_check(q: str = "") -> dict:
+        return {"query": q, "pictures": app.state.control.find_images(q)}
 
     @app.get("/api/health")
     def health() -> dict:
