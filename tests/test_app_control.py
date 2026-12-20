@@ -32,7 +32,7 @@ GRAPH = {
 
 APP_TOOLS = [
     "app_find_notes", "app_open_note", "app_go", "app_brain", "app_settings",
-    "app_conversations", "app_delete_conversation",
+    "app_conversations", "app_delete_conversation", "app_show_image",
 ]  # fmt: skip
 
 
@@ -356,3 +356,32 @@ def test_chat_stream_sends_ui_commands(fake_client):
 def test_app_tool_endpoint_validates(fake_client, bad):
     client, _ = make_client(fake_client)
     assert client.post("/api/app-tool", json=bad).status_code == 422
+
+
+# ------------------------------------------------------------ Vision pictures
+
+PICTURES = [{"url": "https://example.com/logo.png", "title": "Tesla logo", "source": ""}]
+
+
+def test_show_image_puts_the_picture_on_vision():
+    searched = []
+    control, _, _ = make_control(find_images=lambda q: searched.append(q) or PICTURES)
+    control.begin(screen="page=vision; circle=yes")
+    text = control.call("app_show_image", {"query": "logo Tesla"})
+    assert text == "Shown on Vision: Tesla logo."
+    assert searched == ["logo Tesla"]
+    assert control.finish() == [{"do": "vision_image", "query": "logo Tesla", "pictures": PICTURES}]
+
+
+def test_show_image_goes_to_vision_first():
+    control, _, _ = make_control(find_images=lambda q: PICTURES)
+    control.begin(screen="page=brain")
+    control.call("app_show_image", {"query": "cat"})
+    assert [c["do"] for c in control.finish()] == ["navigate", "vision_image"]
+
+
+def test_show_image_says_when_nothing_is_found():
+    control, _, _ = make_control(find_images=lambda q: [])
+    assert "No picture" in control.call("app_show_image", {"query": "zzz"})
+    assert "Give" in control.call("app_show_image", {"query": " "})
+    assert control.finish() == []

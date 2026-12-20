@@ -153,3 +153,12 @@ def app_conversations(
 )
 def app_delete_conversation(title: str = "") -> str:
     return _call("app_delete_conversation", title=title)
+
+
+@skill(
+    "app_show_image",
+    "Find a web picture and show it on the Vision page, in the hands' circle.",
+    _schema(query=_text("what to look for, e.g. Tesla logo")),
+)
+def app_show_image(query: str) -> str:
+    return _call("app_show_image", query=query)
