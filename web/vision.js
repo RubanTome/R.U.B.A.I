@@ -5,6 +5,7 @@
 // cost no token: only the chat messages reach the AI.
 //   - frame a rectangle with both hands: a chat window opens there
 //   - point at a window and rest a moment: it follows your finger
+//   - throw a held window hard to the left or the right: it closes
 //   - point at a button or a link and rest a moment: it is clicked
 // Hand control then follows you on the other pages, the camera in a corner.
 
@@ -41,7 +42,7 @@ function resizeCanvas() {
   canvas.width = Math.round(width * ratio);
   canvas.height = Math.round(height * ratio);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  for (const win of windows.values()) win.place(win.x, win.y);
+  for (const win of windows.values()) if (!win.flung) win.place(win.x, win.y);
 }
 
 // ------------------------------------------------------------ camera
@@ -125,6 +126,7 @@ let topZ = 1;
 function windowAt(x, y) {
   let best = null;
   for (const win of windows.values()) {
+    if (win.flung) continue;
     const { x: wx, y: wy } = win;
     const { offsetWidth: w, offsetHeight: h } = win.el;
     if (x >= wx && x <= wx + w && y >= wy && y <= wy + h && (!best || win.z > best.z)) best = win;
@@ -150,6 +152,8 @@ function onGesture(event) {
     win.offset = { x: win.x - event.x, y: win.y - event.y };
   } else if (event.type === "move" && win) {
     win.place(event.x + win.offset.x, event.y + win.offset.y);
+  } else if (event.type === "fling" && win) {
+    win.fling(event.direction);
   }
 }
 
@@ -218,6 +222,19 @@ class ChatWindow {
       handle.addEventListener("pointerup", up);
       handle.addEventListener("pointercancel", up);
     });
+  }
+
+  // Thrown away by the hand: it flies off that side, then closes.
+  fling(direction) {
+    if (this.flung) return;
+    this.flung = true;
+    const { width } = stageSize();
+    const sign = direction === "left" ? -1 : 1;
+    const away = sign > 0 ? width - this.x + 40 : this.x + this.el.offsetWidth + 40;
+    this.el.classList.remove("grabbed", "hover");
+    this.el.classList.add("flung");
+    this.el.style.transform = `translateX(${Math.round(sign * away)}px) rotate(${sign * 12}deg) scale(0.9)`;
+    setTimeout(() => this.close(), 380);
   }
 
   close() {

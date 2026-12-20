@@ -9,6 +9,7 @@ The **Vision** page (`/vision`) lets you drive R.U.B.A.I with your hands.
 | **Frame**: both hands in an L (thumb and index out, other fingers folded), at opposite corners of a rectangle, held still for about 0.6 s | A chat window opens in that rectangle |
 | **Point**: one index finger out, resting on a window for about 0.4 s | The window is grabbed and follows your finger |
 | **Open or close the hand** (or take it out of view) | The window is let go |
+| **Throw**: while holding a window, swing your finger hard to the left or the right | The window flies off that side and closes (its conversation stays saved) |
 | **Point** at any button, link or field of the app and rest about 0.75 s (the ring fills, the target is outlined in green) | It is clicked (a text field gets the focus) |
 
 ## Hand control on every page
@@ -38,7 +39,10 @@ Conversations panel of the Voice page. Answers are read aloud when the voice is 
 - `web/vision.js` is the Vision page: the big camera view and the chat windows.
 - `web/vision-gestures.js` turns those points into gestures. It is pure logic
   (no DOM, no camera), so the thresholds are easy to tune: see `DEFAULTS` at
-  the top of the file.
+  the top of the file. A throw is measured on the last ~120 ms of the finger:
+  faster than `flingSpeed` (1.2 screen widths per second), mostly sideways and
+  over at least a tenth of the screen. A fast swing often blurs the hand out of
+  view: then a lower bar (`flingLostSpeed`) is enough.
 - No frame, no point and no gesture is sent to the server or to the AI: the
   gestures cost **0 token**. Only the chat messages go to `/api/chat/stream`.
 

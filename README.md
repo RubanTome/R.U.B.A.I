@@ -308,7 +308,8 @@ glowing points on every finger, right in the browser.
 - **Frame** a rectangle with both hands (thumbs and index fingers in an L) and
   hold still: a chat window with R.U.B.A.I opens right there.
 - **Point** at a window with one finger and rest a moment: it follows your
-  finger like on a touch screen. Open or close your hand to let it go.
+  finger like on a touch screen. Open or close your hand to let it go, or
+  throw it hard to the left or the right to close it.
 - **Click** any button or link of the app the same way: point and rest. Hand
   control then follows you on every page, the camera in a corner, and a
   button puts the app in full screen.
