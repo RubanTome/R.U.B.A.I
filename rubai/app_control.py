@@ -29,6 +29,7 @@ from collections.abc import Callable
 from difflib import SequenceMatcher
 from typing import Any
 
+from . import image_search
 from .routing import normalize
 
 # Notes listed by app_find_notes, and conversations by app_conversations.
@@ -191,6 +192,7 @@ class AppControl:
         providers: Callable[[], list[dict[str, Any]]],
         switch_provider: Callable[[str], Any],
         store: Any,
+        find_images: Callable[[str], list[dict[str, str]]] = image_search.search_images,
     ):
         self._graph = graph
         self._sync = sync
@@ -199,6 +201,7 @@ class AppControl:
         self._providers = providers
         self._switch_provider = switch_provider
         self._store = store
+        self._find_images = find_images
         self._lock = threading.Lock()
         # State of the answer being written: see begin() and finish().
         self.ui: list[dict[str, Any]] = []
@@ -214,6 +217,7 @@ class AppControl:
             "app_settings": self.settings,
             "app_conversations": self.conversations,
             "app_delete_conversation": self.delete_conversation,
+            "app_show_image": self.show_image,
         }
 
     # -------------------------------------------------------- one answer
@@ -504,6 +508,20 @@ class AppControl:
         self._store.delete_conversation(chat["id"])
         self._push(do="deleted_chat", id=chat["id"])
         return f"Deleted {chat['title']!r}."
+
+    # -------------------------------------------------------- Vision
+    def show_image(self, query: str) -> str:
+        """A web picture on the Vision page, inside the circle of the hands."""
+        query = query.strip()
+        if not query:
+            return "Give what to look for."
+        pictures = self._find_images(query)
+        if not pictures:
+            return f"No picture found for {query!r}."
+        if "page=vision" not in self.screen:
+            self._push(do="navigate", to="/vision")
+        self._push(do="vision_image", query=query, pictures=pictures)
+        return f"Shown on Vision: {pictures[0]['title'] or query}."
 
 
 # The app's tools, once the server has started (see server.py). The skills in

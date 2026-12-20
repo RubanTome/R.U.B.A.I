@@ -9,6 +9,9 @@
 //   - frame a rectangle over an open window: it stretches or shrinks with
 //     your hands
 //   - point at a button or a link and rest a moment: it is clicked
+//   - clap twice: the voice assistant listens (a spinning logo in a corner);
+//     while it is on, make a circle with both hands and ask for a picture
+//     ("find me the Tesla logo"): it shows up inside the circle
 // Hand control then follows you on the other pages, the camera in a corner.
 
 const Hands = window.RubaiHands;
@@ -72,6 +75,7 @@ async function start() {
   stage.classList.add("live");
   $("hud").hidden = false;
   resizeCanvas();
+  startClap();
 }
 
 function stopped() {
@@ -79,6 +83,8 @@ function stopped() {
   $("hud").hidden = true;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   markWindows();
+  stopClap();
+  circleMark.hidden = true;
 }
 
 // The camera fills the page, or sits in a corner like on the other pages.
@@ -107,6 +113,7 @@ function onHands(hands) {
     for (const points of hands) Hands.drawHand(ctx, points);
   }
   markWindows();
+  drawCircle(Hands.tracker.state);
   const now = performance.now();
   frames += 1;
   if (now - fpsSince >= 1000) {
@@ -148,7 +155,8 @@ function markWindows() {
 
 function onGesture(event) {
   if (event.type === "frame") openWindow(event.box);
-  if (event.type === "click") return;
+  if (event.type === "circle") onCircle(event.box);
+  if (event.type === "click" || event.type === "circle") return;
   const win = windows.get(event.id);
   if (event.type === "grab" && win) {
     win.raise();
@@ -168,33 +176,25 @@ function openWindow(box) {
   const w = Math.min(Math.max(box.width, MIN_W), width - 16);
   const h = Math.min(Math.max(box.height, MIN_H), height - 16);
   // Keep the window centred on the frame when it had to grow.
-  const win = new ChatWindow(box.x + (box.width - w) / 2, box.y + (box.height - h) / 2, w, h);
-  windows.set(win.id, win);
-  return win;
+  return new ChatWindow(box.x + (box.width - w) / 2, box.y + (box.height - h) / 2, w, h);
 }
 
-class ChatWindow {
-  constructor(x, y, w, h) {
+// Something that floats over the camera: grabbed, moved and thrown away by
+// the hand (or dragged with the mouse). Chat windows and pictures.
+class FloatWindow {
+  constructor(el, x, y, w, h, handle) {
     this.id = nextId++;
-    this.conversationId = null;
     this.offset = { x: 0, y: 0 };
-    this.el = $("chat-template").content.firstElementChild.cloneNode(true);
+    this.el = el;
     this.el.style.width = `${Math.round(w)}px`;
     this.el.style.height = `${Math.round(h)}px`;
-    this.log = this.el.querySelector(".cw-log");
-    this.input = this.el.querySelector(".cw-input");
-    this.send = this.el.querySelector(".cw-send");
     this.el.querySelector(".cw-close").addEventListener("click", () => this.close());
-    this.el.querySelector(".cw-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      this.ask();
-    });
     this.el.addEventListener("pointerdown", () => this.raise());
-    this.dragWithMouse(this.el.querySelector(".cw-head"));
+    this.dragWithMouse(handle || this.el);
     layer.append(this.el);
     this.raise();
     this.place(x, y);
-    this.input.focus({ preventScroll: true });
+    windows.set(this.id, this);
   }
 
   place(x, y) {
@@ -207,15 +207,17 @@ class ChatWindow {
     this.el.style.top = `${Math.round(this.y)}px`;
   }
 
-  // Fills the box framed by the hands, never smaller than a usable chat.
+  // Fills the box framed by the hands, never smaller than a usable chat
+  // (a picture can be smaller).
   resize(box) {
     const { width, height } = stageSize();
-    const w = Math.min(Math.max(box.width, MIN_W), width - 16);
-    const h = Math.min(Math.max(box.height, MIN_H), height - 16);
+    const minW = this.log ? MIN_W : 120, minH = this.log ? MIN_H : 120;
+    const w = Math.min(Math.max(box.width, minW), width - 16);
+    const h = Math.min(Math.max(box.height, minH), height - 16);
     this.el.style.width = `${Math.round(w)}px`;
     this.el.style.height = `${Math.round(h)}px`;
     this.place(box.x + (box.width - w) / 2, box.y + (box.height - h) / 2);
-    this.log.scrollTop = this.log.scrollHeight;
+    if (this.log) this.log.scrollTop = this.log.scrollHeight;
   }
 
   raise() {
@@ -226,7 +228,8 @@ class ChatWindow {
   // The mouse works too: drag the title bar.
   dragWithMouse(handle) {
     handle.addEventListener("pointerdown", (e) => {
-      if (e.target.closest("button")) return;
+      if (e.target.closest("button, input")) return;
+      e.preventDefault();
       const from = { x: e.clientX - this.x, y: e.clientY - this.y };
       handle.setPointerCapture(e.pointerId);
       const move = (ev) => this.place(ev.clientX - from.x, ev.clientY - from.y);
@@ -258,6 +261,22 @@ class ChatWindow {
     Hands.tracker.forget(this.id);
     windows.delete(this.id);
     this.el.remove();
+  }
+}
+
+class ChatWindow extends FloatWindow {
+  constructor(x, y, w, h) {
+    const el = $("chat-template").content.firstElementChild.cloneNode(true);
+    super(el, x, y, w, h, el.querySelector(".cw-head"));
+    this.conversationId = null;
+    this.log = this.el.querySelector(".cw-log");
+    this.input = this.el.querySelector(".cw-input");
+    this.send = this.el.querySelector(".cw-send");
+    this.el.querySelector(".cw-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      this.ask();
+    });
+    this.input.focus({ preventScroll: true });
   }
 
   add(role, text) {
@@ -334,6 +353,272 @@ class ChatWindow {
 // One question at a time: the brain answers in order.
 let queue = Promise.resolve();
 
+// ------------------------------------------------------------ pictures
+// A picture found on the web by app_show_image, where the hands made a circle.
+class PictureWindow extends FloatWindow {
+  constructor(x, y, size, pictures, query) {
+    const el = $("picture-template").content.firstElementChild.cloneNode(true);
+    super(el, x, y, size, size);
+    this.pictures = pictures.slice();
+    this.img = el.querySelector("img");
+    this.caption = el.querySelector("figcaption");
+    this.img.alt = query;
+    // Some sites refuse pictures shown elsewhere: try the next one.
+    this.img.addEventListener("error", () => this.next());
+    this.img.addEventListener("load", () => el.classList.add("loaded"));
+    this.img.addEventListener("dragstart", (e) => e.preventDefault());
+    this.next();
+  }
+
+  next() {
+    const picture = this.pictures.shift();
+    if (!picture) {
+      this.close();
+      tellAssistant("No picture could be loaded.", true);
+      return;
+    }
+    this.caption.textContent = picture.title || this.img.alt;
+    this.img.src = picture.url;
+  }
+}
+
+function showPicture(cmd) {
+  const pictures = (cmd.pictures || []).filter((p) => p && /^https:\/\//.test(p.url));
+  if (!pictures.length) return;
+  const { width, height } = stageSize();
+  const box = spot || { x: width / 2 - 140, y: height / 2 - 140, width: 280, height: 280 };
+  const size = Math.min(Math.max(box.width, 200), width - 16, height - 16);
+  const x = box.x + box.width / 2 - size / 2, y = box.y + box.height / 2 - size / 2;
+  lastPicture = new PictureWindow(x, y, size, pictures, cmd.query || "");
+  spot = null;
+}
+
+// ------------------------------------------------------------ voice assistant
+// Two claps (or Space): R.U.B.A.I listens, a spinning logo in the corner says
+// so. While it is on, a circle made with both hands marks where a picture
+// goes. The answer is said aloud; then it goes back to sleep.
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const assistant = $("assistant");
+const assistantText = $("assistant-text");
+const assistantLabel = $("assistant-label");
+const circleMark = $("circle-mark");
+const clapBtn = $("toggle-clap");
+const LABELS = { listening: "Listening…", thinking: "Thinking…", speaking: "Speaking…", idle: "" };
+let language = "fr-FR";
+let voiceState = "idle"; // idle | listening | thinking | speaking
+let clap = null;
+let spot = null; // the circle the hands made while the assistant was on
+let lastPicture = null;
+let recognition = null;
+let recorder = null;
+let hideTimer = 0;
+
+fetch("/api/health")
+  .then((r) => r.json())
+  .then((h) => {
+    if (h.language) language = h.language;
+    document.documentElement.dataset.lang = language;
+  })
+  .catch(() => {});
+
+function setVoice(state, text) {
+  voiceState = state;
+  clearTimeout(hideTimer);
+  assistant.dataset.state = state;
+  assistantLabel.textContent = LABELS[state];
+  if (text !== undefined) assistantText.textContent = text;
+  if (state !== "idle") assistant.hidden = false;
+  // The circle gesture is on only while R.U.B.A.I is awake.
+  Hands.tracker.o.circles = state !== "idle";
+  if (state === "idle") {
+    spot = null;
+    lastPicture = null;
+    hideTimer = setTimeout(() => (assistant.hidden = true), assistantText.textContent ? 4000 : 0);
+  }
+}
+
+function tellAssistant(text, stay) {
+  assistantText.textContent = text;
+  if (stay && voiceState === "idle") {
+    assistant.hidden = false;
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => (assistant.hidden = true), 4000);
+  }
+}
+
+function wake() {
+  if (voiceState === "listening") return finishListening();
+  if (voiceState !== "idle") return;
+  Rubai.stopSpeaking();
+  setVoice("listening", "");
+  // Chrome and Edge: the browser's speech recognition, it stops by itself
+  // at the end of the sentence. Brave (or "local" in the settings): record,
+  // stop after a silence, and Whisper writes it down.
+  const choice = localStorage.getItem("rubai.stt") || "auto";
+  if (SpeechRecognition && !navigator.brave && choice !== "local") {
+    let heard = "";
+    recognition = new SpeechRecognition();
+    recognition.lang = language;
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.onresult = (e) => {
+      heard = [...e.results].map((r) => r[0].transcript).join(" ").trim();
+      assistantText.textContent = heard;
+    };
+    recognition.onerror = () => {};
+    recognition.onend = () => {
+      recognition = null;
+      clearTimeout(giveUp);
+      send(heard);
+    };
+    // The browser stops at the end of the sentence; never listen forever.
+    const giveUp = setTimeout(finishListening, 15000);
+    recognition.start();
+  } else record();
+}
+
+function finishListening() {
+  if (recognition) recognition.stop();
+  else if (recorder && recorder.state !== "inactive") recorder.stop();
+}
+
+async function record() {
+  let stream = clap && clap.stream;
+  let own = false;
+  try {
+    if (!stream) {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      own = true;
+    }
+  } catch {
+    tellAssistant("The microphone is not available.");
+    setVoice("idle");
+    return;
+  }
+  const chunks = [];
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  recorder.onstop = async () => {
+    clearInterval(watch);
+    if (own) stream.getTracks().forEach((t) => t.stop());
+    const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+    recorder = null;
+    if (!spoke) return send("");
+    try {
+      const form = new FormData();
+      form.append("audio", blob, "recording.webm");
+      const res = await fetch("/api/transcribe", { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Transcription failed.");
+      send(data.text);
+    } catch (err) {
+      tellAssistant(err.message);
+      setVoice("idle");
+    }
+  };
+  // Stops 1.2 s after you stop talking (or after 12 s, or 6 s of silence).
+  const began = performance.now();
+  let spoke = false;
+  let lastLoud = began;
+  const watch = setInterval(() => {
+    const now = performance.now();
+    if (clap && clap.level > 0.03) {
+      spoke = true;
+      lastLoud = now;
+    }
+    const done = !clap || (spoke ? now - lastLoud > 1200 : now - began > 6000) || now - began > 12000;
+    if (done && recorder && recorder.state !== "inactive") recorder.stop();
+  }, 100);
+  recorder.start();
+}
+
+async function send(text) {
+  text = (text || "").trim();
+  if (!text) {
+    tellAssistant("I didn't hear anything.");
+    setVoice("idle");
+    return;
+  }
+  setVoice("thinking", text);
+  sessionStorage.removeItem("rubai.typed"); // spoken question, spoken answer
+  const screen = `page=vision; hands circle=${spot ? "yes" : "no"}; windows=${windows.size}`;
+  const speaker = Rubai.readAloud() ? Rubai.liveSay() : null;
+  const done = await Rubai.chat(text, { screen }, { speaker, handlers, home: "/" }).catch((err) => ({
+    type: "error",
+    detail: err.message,
+  }));
+  if (done.left) return;
+  if (done.type !== "done") {
+    if (speaker) speaker.stop();
+    tellAssistant(done.detail || "Something went wrong.");
+    setVoice("idle");
+    return;
+  }
+  setVoice("speaking", done.reply || "");
+  if (speaker) await speaker.finish();
+  if (voiceState === "speaking") setVoice("idle");
+}
+
+// The circle the hands are making, then the spot it marked.
+function drawCircle(state) {
+  const live = Hands.tracker.o.circles ? state.circle : null;
+  const box = live || spot;
+  circleMark.hidden = !box;
+  if (!box) return;
+  circleMark.classList.toggle("set", !live || state.circleProgress >= 1);
+  circleMark.style.transform = `translate(${box.x}px, ${box.y}px)`;
+  circleMark.style.width = circleMark.style.height = `${box.width}px`;
+  circleMark.style.setProperty("--progress", (live ? state.circleProgress : 1).toFixed(3));
+}
+
+function onCircle(box) {
+  spot = box;
+  // A picture already shown in this talk moves to the new circle.
+  if (lastPicture && windows.has(lastPicture.id)) {
+    const w = lastPicture.el.offsetWidth;
+    lastPicture.place(box.x + box.width / 2 - w / 2, box.y + box.height / 2 - w / 2);
+    lastPicture.raise();
+    spot = null;
+  }
+}
+
+// ------------------------------------------------------------ claps
+function clapOn() {
+  return localStorage.getItem("rubai.vision.clap") !== "off";
+}
+
+function showClap() {
+  const on = clapOn();
+  clapBtn.setAttribute("aria-pressed", String(on));
+  clapBtn.textContent = !on ? "Clap ×2: off" : clap && clap.asleep ? "Clap ×2: click to wake" : "Clap ×2: on";
+}
+
+async function startClap() {
+  if (clap || !clapOn() || !window.RubaiClap) return showClap();
+  try {
+    clap = await RubaiClap.listen(wake, { paused: () => voiceState !== "idle" });
+  } catch {
+    clap = null;
+    tellAssistant("No microphone: claps are off. Space wakes R.U.B.A.I too.", true);
+  }
+  showClap();
+}
+
+function stopClap() {
+  if (clap) clap.stop();
+  clap = null;
+  showClap();
+}
+
+// The browser keeps sound asleep until a real click or key press.
+for (const type of ["pointerdown", "keydown"]) {
+  addEventListener(type, () => {
+    if (clap && clap.asleep) clap.resume().then(showClap);
+  });
+}
+
+const handlers = { vision_image: showPicture };
+
 // ------------------------------------------------------------ wiring
 Hands.configure({ frames: true });
 Hands.resolve = resolve;
@@ -356,13 +641,37 @@ $("toggle-video").addEventListener("click", (e) => {
   e.currentTarget.setAttribute("aria-pressed", String(hidden));
   e.currentTarget.textContent = hidden ? "Show video" : "Hide video";
 });
+clapBtn.addEventListener("click", () => {
+  localStorage.setItem("rubai.vision.clap", clapOn() ? "off" : "on");
+  if (clapOn() && stage.classList.contains("live")) startClap();
+  else stopClap();
+});
+// Space wakes R.U.B.A.I too (and sends what you said), like on the Brain page.
+addEventListener("keydown", (e) => {
+  if (e.code !== "Space" || e.repeat || e.target.closest("input, textarea, select, button, [contenteditable]")) return;
+  e.preventDefault();
+  wake();
+});
 window.addEventListener("resize", resizeCanvas);
 
 // Hand control was on in this tab: start again without asking.
 if (Hands.remembered()) start();
 
 // Sent here by a voice command: say the rest of the answer.
-Rubai.resume({}, "/", (reply) => Rubai.readAloud() && Rubai.speak(reply), () => {});
+Rubai.resume(handlers, "/", (reply) => Rubai.readAloud() && Rubai.speak(reply), () => {});
 
 // For tests and the console.
-window.rubaiVision = { windows, openWindow };
+window.rubaiVision = {
+  windows,
+  openWindow,
+  wake,
+  send,
+  showPicture,
+  onCircle,
+  get state() {
+    return voiceState;
+  },
+  get clap() {
+    return clap;
+  },
+};

@@ -13,6 +13,37 @@ The **Vision** page (`/vision`) lets you drive R.U.B.A.I with your hands.
 | **Resize**: make the frame over an open window (the middle of the frame on it) and hold about 0.3 s | The window snaps to the frame, then grows or shrinks as you spread or close your hands; drop them to keep the size |
 | **Point** at any button, link or field of the app and rest about 0.75 s (the ring fills, the target is outlined in green) | It is clicked (a text field gets the focus) |
 
+## Voice assistant: two claps
+
+Clap your hands twice (or press **Space**): R.U.B.A.I wakes up. A spinning
+logo in the top-left corner says it is listening and shows what it hears;
+it spins faster while it thinks and breathes while it talks. Talk, and it
+answers like on the Voice page, then goes back to sleep.
+
+While it is awake, make a **circle** with both hands: index fingertips
+touching on top, thumb tips touching below, an opening in the middle. Hold
+it a moment: a dashed ring marks the spot. Then ask for a picture, for
+example "find me the Tesla logo": R.U.B.A.I looks for it on the web and
+shows it inside the circle. The picture is a window like the others: grab
+it with your finger, move it, throw it away to close it. A new circle in the
+same talk moves the picture there.
+
+- The **Clap ×2** button in the Vision bar turns the claps on or off
+  (remembered). The browser asks for the microphone once.
+- The microphone level is measured in the browser, every 10 ms, on the
+  audio thread: nothing is recorded or sent until you talk to R.U.B.A.I.
+  A clap is a loud, very short, sudden sound; two of them 0.1 to 0.75 s
+  apart, with quiet around, make a double clap. Speech and music do not.
+  The thresholds are in `DEFAULTS` at the top of `web/vision-clap.js`.
+- Claps are ignored while R.U.B.A.I listens, thinks or talks (its own voice
+  never wakes it).
+- If the page was reopened without a click, the browser keeps the sound
+  asleep: the button says **click to wake**, any click or key does it.
+- Pictures: the `app_show_image` tool (`rubai/image_search.py`) asks
+  DuckDuckGo images, then Wikimedia Commons, with no API key, and sends
+  a few picture addresses to the page; the browser shows the first one that
+  loads. Asked from another page, it opens Vision first.
+
 ## Hand control on every page
 
 Once started from Vision, hand control follows you on the Voice, Brain and
@@ -40,6 +71,8 @@ Voice page.
   frame, in the browser (WebAssembly, on the GPU when it can). It draws the
   cursor and the corner camera and clicks what the finger rests on.
 - `web/vision.js` is the Vision page: the big camera view and the chat windows.
+- `web/vision-clap.js` hears the double clap (pure `ClapDetector`, plus a
+  small microphone reader).
 - `web/vision-gestures.js` turns those points into gestures. It is pure logic
   (no DOM, no camera), so the thresholds are easy to tune: see `DEFAULTS` at
   the top of the file. A throw is measured on the last ~120 ms of the finger:
