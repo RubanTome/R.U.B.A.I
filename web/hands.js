@@ -14,7 +14,7 @@
      layout(mode, stage)       "corner" (default) or "full": the video fills `stage`
      resolve = (x, y) => ...   what the finger points at (see defaultResolve)
      onHands(hands, state)     called each frame with the hands in screen pixels
-     onGesture(event)          frame / grab / move / release / click
+     onGesture(event)          frame / grab / move / release / fling / click
      fullscreen()              toggle the browser's full screen */
 (function () {
   "use strict";

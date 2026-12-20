@@ -14,7 +14,9 @@
    - Point: one index finger out moves a cursor. Rest it on a button or a
      link for a moment to click it; rest it on a window to grab it, then the
      window follows the finger like on a touch screen. Open or close the hand
-     to let it go. */
+     to let it go.
+   - Fling: while holding a window, throw it hard to the left or the right
+     and it flies off and closes, like swiping away a card. */
 (function (root) {
   "use strict";
 
@@ -35,6 +37,11 @@
     frames: true, // false: no frame gesture (pages without chat windows)
     releaseMs: 220, // a pointing hand lost this long lets the window go
     smoothing: 0.45, // 0..1, how much of the new finger position is taken each frame
+    flingWindowMs: 120, // the finger speed is measured over this last stretch (or one frame)
+    flingSpeed: 1.2, // a held window thrown faster than this (stage widths per second) is flung
+    flingLostSpeed: 0.7, // lower bar when the hand vanished mid-throw (motion blur)
+    flingMinDistance: 0.1, // and it must travel at least this (share of the stage width)
+    flingStraightness: 1.8, // horizontal travel at least this many times the vertical one
   };
 
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -113,6 +120,8 @@
   //   {type: "move", id, x, y}        the finger moved, the window follows
   //   {type: "release", id}           the window is let go
   //   {type: "click", id, x, y}       click what the finger rested on
+  //   {type: "fling", id, direction}  the held window was thrown "left" or "right":
+  //                                   close it (it is let go, no "release" follows)
   // and `state` says what to draw: the finger cursor, the frame being held.
   class GestureTracker {
     constructor({ hitTest = () => null, options = {} } = {}) {
@@ -130,6 +139,8 @@
       this.hover = null; // {id, since}
       this.grabbed = null; // window id
       this.clicked = null; // clicked target: no second click before leaving it
+      this.trail = []; // recent finger positions {x, y, t} while a window is held
+      this.swipe = null; // the last throw measured: {direction, speed, distance}
       this.state = { hands: 0, cursor: null, dwell: 0, grabbed: null, frame: null, progress: 0 };
     }
 
@@ -147,7 +158,7 @@
       if (!box && !this.frame && !(poses.length >= 2 && poses.every((p) => p.lShape))) {
         pointer = poses.find((p) => p.pointing && !p.lShape) || poses.find((p) => p.pointing) || null;
       }
-      this.trackPointer(pointer, now, events);
+      this.trackPointer(pointer, now, events, size);
       return events;
     }
 
@@ -189,7 +200,7 @@
       }
     }
 
-    trackPointer(pose, now, events) {
+    trackPointer(pose, now, events, size = { width: 1, height: 1 }) {
       const o = this.o;
       if (pose) {
         const t = pose.tip;
@@ -202,7 +213,8 @@
       }
 
       if (!this.cursor) {
-        if (this.grabbed !== null) events.push({ type: "release", id: this.grabbed });
+        // A fast throw often loses the hand (motion blur): still a fling.
+        if (this.grabbed !== null) events.push(this.endGrab(this.isFling(this.o.flingLostSpeed, size)));
         this.grabbed = null;
         this.hover = null;
         this.clicked = null;
@@ -211,9 +223,17 @@
       }
 
       const { x, y } = this.cursor;
-      if (this.grabbed !== null) {
-        if (pose) events.push({ type: "move", id: this.grabbed, x, y });
-      } else if (pose) {
+      if (this.grabbed !== null && pose) {
+        this.measureSwipe(pose.tip, now);
+        if (this.isFling(this.o.flingSpeed, size)) {
+          events.push(this.endGrab(true));
+          this.grabbed = null;
+          this.hover = null;
+          this.clicked = this.cursor ? this.hitId(x, y) : null; // no grab of what lies behind
+        } else {
+          events.push({ type: "move", id: this.grabbed, x, y });
+        }
+      } else if (pose && this.grabbed === null) {
         let target = this.hitTest(x, y);
         if (target !== null && target !== undefined && typeof target !== "object") target = { id: target, kind: "grab" };
         const id = target ? target.id : null;
@@ -227,6 +247,8 @@
             events.push({ type: "click", id, x, y });
           } else {
             this.grabbed = id;
+            this.trail = [{ x: pose.tip.x, y: pose.tip.y, t: now }];
+            this.swipe = null;
             events.push({ type: "grab", id, x, y });
           }
         }
@@ -235,6 +257,46 @@
       this.state.grabbed = this.grabbed;
       this.state.dwell = this.grabbed !== null ? 1 : this.hover ? Math.min(1, (now - this.hover.since) / this.dwellFor(this.hover.kind)) : 0;
       this.state.kind = this.grabbed !== null ? "grab" : this.hover ? this.hover.kind : null;
+    }
+
+    // Speed and travel of the finger over the last flingWindowMs.
+    measureSwipe(tip, now) {
+      this.trail.push({ x: tip.x, y: tip.y, t: now });
+      // Keep the samples of the window, and at least the frame before.
+      while (this.trail.length > 2 && now - this.trail[0].t > this.o.flingWindowMs) this.trail.shift();
+      const first = this.trail[0];
+      const dt = now - first.t;
+      if (this.trail.length < 2 || dt < 30) {
+        this.swipe = null;
+        return;
+      }
+      const dx = tip.x - first.x, dy = tip.y - first.y;
+      this.swipe = {
+        direction: dx < 0 ? "left" : "right",
+        speed: (Math.abs(dx) * 1000) / dt,
+        distance: Math.abs(dx),
+        straight: Math.abs(dx) >= this.o.flingStraightness * Math.abs(dy),
+      };
+    }
+
+    isFling(minSpeed, size) {
+      const s = this.swipe;
+      if (!s || !s.straight) return false;
+      return s.speed >= minSpeed * size.width && s.distance >= this.o.flingMinDistance * size.width;
+    }
+
+    endGrab(flung) {
+      const event = flung
+        ? { type: "fling", id: this.grabbed, direction: this.swipe.direction }
+        : { type: "release", id: this.grabbed };
+      this.trail = [];
+      this.swipe = null;
+      return event;
+    }
+
+    hitId(x, y) {
+      const target = this.hitTest(x, y);
+      return target && typeof target === "object" ? target.id : target ?? null;
     }
 
     dwellFor(kind) {
