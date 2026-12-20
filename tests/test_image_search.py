@@ -10,34 +10,82 @@ def client_for(handler):
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-def test_bing_first():
-    meta = {
-        "murl": "https://cdn.example/anthropic.svg",
-        "t": "Anthropic logo",
+def bing_page(*metas):
+    return "".join(
+        f'<a class="iusc" m="{html.escape(json.dumps(m))}" href="#">x</a>'
+        for m in metas
+    )
+
+
+BING = [
+    {
+        "murl": f"https://cdn.example/{i}.png",
+        "t": f"Pic {i}",
         "purl": "https://a.example",
     }
-    page = '<a class="iusc" m="' + html.escape(json.dumps(meta)) + '" href="#">x</a>'
+    for i in range(5)
+]
 
+
+def test_bing_first_and_enough_pictures():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.host == "www.bing.com"
-        assert request.url.params["q"] == "logo Anthropic"
-        return httpx.Response(200, text=page)
+        assert request.url.params["q"] == "red car"
+        assert "qft" not in request.url.params
+        return httpx.Response(200, text=bing_page(*BING))
 
-    found = image_search.search_images(" logo  Anthropic ", client_for(handler))
-    assert found == [
-        {
-            "url": "https://cdn.example/anthropic.svg",
-            "title": "Anthropic logo",
-            "source": "https://a.example",
-        }
-    ]
+    found = image_search.search_images(" red  car ", client_for(handler))
+    assert [p["url"] for p in found] == [m["murl"] for m in BING]
+    assert found[0] == {
+        "url": "https://cdn.example/0.png",
+        "title": "Pic 0",
+        "source": "https://a.example",
+    }
+
+
+def test_a_logo_comes_from_the_wikipedia_infobox_first():
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.host)
+        if request.url.host == "en.wikipedia.org":
+            assert request.url.params["gsrsearch"] == "Anthropic"
+            content = "{{Infobox company\n| name = Anthropic\n| logo = [[File:Anthropic logo.svg|200px]]\n| image = Offices.jpg\n}}"
+            return httpx.Response(
+                200,
+                json={
+                    "query": {
+                        "pages": [
+                            {
+                                "index": 1,
+                                "title": "Anthropic",
+                                "revisions": [
+                                    {"slots": {"main": {"content": content}}}
+                                ],
+                            }
+                        ]
+                    }
+                },
+            )
+        # Then transparent pictures only from Bing, for alternatives.
+        assert request.url.params["qft"] == "+filterui:photo-transparent"
+        return httpx.Response(200, text=bing_page(*BING))
+
+    found = image_search.search_images("le logo d'Anthropic", client_for(handler))
+    assert asked == ["en.wikipedia.org", "www.bing.com"]
+    assert (
+        found[0]["url"]
+        == "https://en.wikipedia.org/wiki/Special:FilePath/Anthropic_logo.svg?width=600"
+    )
+    assert found[0]["title"] == "Anthropic logo"
+    assert len(found) == 6
 
 
 def test_wikipedia_article_picture():
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host != "en.wikipedia.org":
             return httpx.Response(429)
-        assert request.url.params["gsrsearch"] == "Anthropic"
+        assert request.url.params["gsrsearch"] == "Eiffel Tower"
         return httpx.Response(
             200,
             json={
@@ -45,28 +93,31 @@ def test_wikipedia_article_picture():
                     "pages": {
                         "1": {
                             "index": 1,
-                            "title": "Anthropic",
-                            "original": {"source": "https://upload.example/a.svg"},
+                            "title": "Eiffel Tower",
+                            "original": {"source": "https://upload.example/e.jpg"},
                         }
                     }
                 }
             },
         )
 
-    found = image_search.search_images("le logo d'Anthropic", client_for(handler))
-    assert found[0]["url"] == "https://upload.example/a.svg"
-    assert found[0]["source"] == "https://en.wikipedia.org/wiki/Anthropic"
+    found = image_search.search_images(
+        "une photo de la Eiffel Tower", client_for(handler)
+    )
+    assert found[0]["url"] == "https://upload.example/e.jpg"
+    assert found[0]["source"] == "https://en.wikipedia.org/wiki/Eiffel_Tower"
 
 
-def test_duckduckgo_when_bing_fails():
+def test_duckduckgo_when_bing_finds_nothing():
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "www.bing.com":
             return httpx.Response(200, text="<html>nothing</html>")
+        if request.url.host != "duckduckgo.com":
+            return httpx.Response(500)
         if request.url.path == "/":
             return httpx.Response(200, text="<script>vqd='4-1234567890'</script>")
         assert request.url.path == "/i.js"
         assert request.url.params["vqd"] == "4-1234567890"
-        assert request.url.params["q"] == "tesla logo"
         return httpx.Response(
             200,
             json={
@@ -81,7 +132,7 @@ def test_duckduckgo_when_bing_fails():
             },
         )
 
-    found = image_search.search_images("tesla logo", client_for(handler))
+    found = image_search.search_images("tesla car", client_for(handler))
     assert found == [
         {
             "url": "https://cdn.example/tesla.png",

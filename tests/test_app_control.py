@@ -32,7 +32,7 @@ GRAPH = {
 
 APP_TOOLS = [
     "app_find_notes", "app_open_note", "app_go", "app_brain", "app_settings",
-    "app_conversations", "app_delete_conversation", "app_show_image",
+    "app_conversations", "app_delete_conversation", "app_picture",
 ]  # fmt: skip
 
 
@@ -363,27 +363,47 @@ def test_app_tool_endpoint_validates(fake_client, bad):
 PICTURES = [{"url": "https://example.com/logo.png", "title": "Tesla logo", "source": ""}]
 
 
-def test_show_image_puts_the_picture_on_vision():
+def test_picture_shows_on_vision():
     searched = []
     control, _, _ = make_control(find_images=lambda q: searched.append(q) or PICTURES)
-    control.begin(screen="page=vision; circle=yes")
-    text = control.call("app_show_image", {"query": "logo Tesla"})
+    control.begin(screen="page=vision; hands circle=yes")
+    text = control.call("app_picture", {"action": "show", "query": "logo Tesla"})
     assert text == "Shown on Vision: Tesla logo."
     assert searched == ["logo Tesla"]
-    assert control.finish() == [{"do": "vision_image", "query": "logo Tesla", "pictures": PICTURES}]
+    assert control.finish() == [
+        {"do": "vision_image", "query": "logo Tesla", "pictures": PICTURES}
+    ]
 
 
-def test_show_image_goes_to_vision_first():
+def test_picture_goes_to_vision_first():
     control, _, _ = make_control(find_images=lambda q: PICTURES)
     control.begin(screen="page=brain")
-    control.call("app_show_image", {"query": "cat"})
+    control.call("app_picture", {"action": "show", "query": "cat"})
     assert [c["do"] for c in control.finish()] == ["navigate", "vision_image"]
 
 
-def test_show_image_says_when_nothing_is_found():
+def test_picture_replace_another_and_close():
+    control, _, _ = make_control(find_images=lambda q: PICTURES)
+    control.begin(screen="page=vision; pictures=1")
+    control.call("app_picture", {"action": "replace", "query": "Google logo"})
+    control.call("app_picture", {"action": "replace", "query": ""})
+    control.call("app_picture", {"action": "another"})
+    assert control.call("app_picture", {"action": "close"}) == "Closed."
+    control.call("app_picture", {"action": "close_all"})
+    assert control.finish() == [
+        {"do": "vision_image", "query": "Google logo", "pictures": PICTURES, "replace": True},
+        {"do": "vision_picture", "action": "another"},
+        {"do": "vision_picture", "action": "another"},
+        {"do": "vision_picture", "action": "close"},
+        {"do": "vision_picture", "action": "close_all"},
+    ]
+
+
+def test_picture_says_when_nothing_is_found():
     control, _, _ = make_control(find_images=lambda q: [])
-    assert "No picture" in control.call("app_show_image", {"query": "zzz"})
-    assert "Give" in control.call("app_show_image", {"query": " "})
+    assert "No picture" in control.call("app_picture", {"action": "show", "query": "zz"})
+    assert "Give" in control.call("app_picture", {"action": "show", "query": " "})
+    assert "Actions" in control.call("app_picture", {"action": "zoom"})
     assert control.finish() == []
 
 

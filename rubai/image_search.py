@@ -1,14 +1,16 @@
 """Find a picture on the web, for the Vision page.
 
 "Find me the Tesla logo" while your hands make a circle: the AI calls
-app_show_image, this module finds a few pictures, and the page shows the
+app_picture, this module finds a few pictures, and the page shows the
 first one that loads inside the circle.
 
-No API key. Several free sources, tried in turn until one answers:
-Bing images and DuckDuckGo images (the requests their own pages make), then
-Wikipedia (the main picture of the best article: a company's article shows
-its logo) and Wikimedia Commons. A source that fails is written to the log
-and skipped. Only picture addresses are returned: the browser loads the
+No API key. Several free sources, tried in turn until there are enough
+pictures: Bing images and DuckDuckGo images (the requests their own pages
+make), Wikipedia and Wikimedia Commons. A logo is asked for first to the
+company's own Wikipedia article (the logo of its infobox: the real one),
+then to Bing with transparent pictures only, so "the Anthropic logo" is not
+a photo of their offices. A source that fails is written to the log and
+skipped. Only picture addresses are returned: the browser loads the
 picture itself, nothing is downloaded by the server.
 
 Try it in a browser: http://localhost:8000/api/image-search?q=anthropic+logo
@@ -22,13 +24,16 @@ import logging
 import re
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
 log = logging.getLogger(__name__)
 
 TIMEOUT = 5.0
-MAX_RESULTS = 6
+MAX_RESULTS = 8
+# Enough to show one and offer others ("another one").
+ENOUGH = 4
 BROWSER_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -41,6 +46,14 @@ BROWSER = {
 WIKIMEDIA_UA = "RUBAI/0.5 (https://github.com/RubanTome/R.U.B.A.I) httpx"
 VQD = re.compile(r"""vqd=["']?([\d-]+)""")
 BING_META = re.compile(r'\bm="(\{[^"]*\})"')
+LOGO = re.compile(r"\blogos?\b", re.IGNORECASE)
+# The logo in a Wikipedia infobox: "| logo = Anthropic logo.svg" or
+# "| logo = [[File:Anthropic logo.svg|200px]]".
+INFOBOX_LOGO = re.compile(
+    r"\|\s*(?:logo|logo_image|image_logo)\s*=\s*(?:\[\[)?\s*(?:File:|Image:|Fichier:)?"
+    r"\s*([^|\]\n{}=]+?\.(?:svg|png|jpe?g|gif|webp))",
+    re.IGNORECASE,
+)
 # Words that only blur an article search ("logo d'Anthropic" -> "Anthropic").
 NOISE = re.compile(
     r"\b(logo|logos|image|images|photo|photos|picture|icon|icone|icône"
@@ -58,10 +71,17 @@ def _usable(url: Any) -> bool:
 
 
 def bing(query: str, client: httpx.Client) -> list[dict[str, str]]:
-    """Bing images: each result carries a small JSON with the picture URL."""
+    """Bing images: each result carries a small JSON with the picture URL.
+
+    For a logo, only pictures with a transparent background: logos, not
+    photos of a building with a sign on it.
+    """
+    params = {"q": query, "first": "0", "count": "20", "mmasync": "1"}
+    if LOGO.search(query):
+        params["qft"] = "+filterui:photo-transparent"
     res = client.get(
         "https://www.bing.com/images/async",
-        params={"q": query, "first": "0", "count": "20", "mmasync": "1"},
+        params=params,
         headers=BROWSER,
     )
     res.raise_for_status()
@@ -116,9 +136,57 @@ def duckduckgo(query: str, client: httpx.Client) -> list[dict[str, str]]:
     return found
 
 
+def _name(query: str) -> str:
+    """The thing searched for, without "logo", "de"...: "le logo d'Anthropic" -> "Anthropic"."""
+    return " ".join(NOISE.sub(" ", query).split()) or query
+
+
+def wikipedia_logo(query: str, client: httpx.Client) -> list[dict[str, str]]:
+    """The official logo, from the infobox of the best Wikipedia articles."""
+    res = client.get(
+        "https://en.wikipedia.org/w/api.php",
+        params={
+            "action": "query",
+            "format": "json",
+            "formatversion": "2",
+            "generator": "search",
+            "gsrsearch": _name(query),
+            "gsrlimit": "3",
+            "prop": "revisions",
+            "rvprop": "content",
+            "rvslots": "main",
+            "rvsection": "0",
+        },
+        headers={"User-Agent": WIKIMEDIA_UA},
+    )
+    res.raise_for_status()
+    pages = (res.json().get("query") or {}).get("pages") or []
+    found = []
+    for page in sorted(pages, key=lambda p: p.get("index", 0)):
+        revisions = page.get("revisions") or [{}]
+        slot = (revisions[0].get("slots") or {}).get("main") or {}
+        text = slot.get("content") or revisions[0].get("content") or ""
+        match = INFOBOX_LOGO.search(text)
+        if not match:
+            continue
+        name = match.group(1).strip().replace(" ", "_")
+        # Special:FilePath finds the file (on Wikipedia or Commons) and gives
+        # a PNG of that width, also for SVG logos.
+        url = f"https://en.wikipedia.org/wiki/Special:FilePath/{quote(name)}?width=600"
+        title = page.get("title", "")
+        found.append(
+            _picture(
+                url,
+                f"{title} logo",
+                f"https://en.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}",
+            )
+        )
+    return found
+
+
 def wikipedia(query: str, client: httpx.Client) -> list[dict[str, str]]:
     """The main picture of the best Wikipedia articles (a logo for a brand)."""
-    words = " ".join(NOISE.sub(" ", query).split()) or query
+    words = _name(query)
     res = client.get(
         "https://en.wikipedia.org/w/api.php",
         params={
@@ -174,12 +242,10 @@ def wikimedia(query: str, client: httpx.Client) -> list[dict[str, str]]:
     return found
 
 
-SEARCHES: tuple[Callable[[str, httpx.Client], list[dict[str, str]]], ...] = (
-    bing,
-    duckduckgo,
-    wikipedia,
-    wikimedia,
-)
+Search = Callable[[str, httpx.Client], list[dict[str, str]]]
+SEARCHES: tuple[Search, ...] = (bing, duckduckgo, wikipedia, wikimedia)
+# For a logo: the real one first, and no article photos.
+LOGO_SEARCHES: tuple[Search, ...] = (wikipedia_logo, bing, duckduckgo, wikimedia)
 
 
 def search_images(
@@ -191,19 +257,21 @@ def search_images(
         return []
     own = client is None
     client = client or httpx.Client(timeout=TIMEOUT, follow_redirects=True)
+    found: list[dict[str, str]] = []
     try:
-        for search in SEARCHES:
+        for search in LOGO_SEARCHES if LOGO.search(query) else SEARCHES:
             name = search.__name__
             try:
-                found = search(query, client)
+                pictures = search(query, client)
             except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
                 log.warning("Picture search: %s failed for %r: %s", name, query, e)
                 continue
-            if found:
-                log.info("Picture search: %s found %d for %r", name, len(found), query)
-                return found
-            log.info("Picture search: %s found nothing for %r", name, query)
-        return []
+            log.info("Picture search: %s found %d for %r", name, len(pictures), query)
+            seen = {p["url"] for p in found}
+            found += [p for p in pictures if p["url"] not in seen]
+            if len(found) >= ENOUGH:
+                break
+        return found[:MAX_RESULTS]
     finally:
         if own:
             client.close()

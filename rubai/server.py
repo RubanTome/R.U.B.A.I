@@ -17,7 +17,7 @@
 - /api/plugins      -> MCP plugins for the local brains (secrets stay here)
 - GET  /brain       -> the Brain section: 3D map of the Notion notes
 - GET  /vision      -> the Vision page: hand gestures through the webcam
-- GET  /api/image-search?q= -> the web pictures app_show_image would show
+- GET  /api/image-search?q= -> the web pictures app_picture would show
 - GET  /api/brain   -> the cached Notion graph and the sync status
 - POST /api/brain/refresh -> read Notion again in the background
 """

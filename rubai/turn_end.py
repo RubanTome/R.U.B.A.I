@@ -38,7 +38,7 @@ ACTION_TOOLS = frozenset(
         "app_settings",
         "app_conversations",
         "app_delete_conversation",
-        "app_show_image",
+        "app_picture",
     }
 )
 # Calls of those tools that read something after all (lists, status).
@@ -55,6 +55,7 @@ NOT_DONE = (
     "can't",
     "could not",
     "use one of",
+    "actions:",
     "give ",
     "stopped",
     "settings:",

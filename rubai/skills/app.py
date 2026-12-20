@@ -22,6 +22,7 @@ BRAIN_ACTIONS = [
     "whole_brain", "close_note", "lobe", "open_in_notion", "sync",
 ]  # fmt: skip
 SETTINGS = ["voice", "model", "provider", "speech", "read_aloud"]
+PICTURE_ACTIONS = ["show", "replace", "another", "close", "close_all"]
 CHAT_ACTIONS = [
     "list", "new", "open", "save", "off_record", "clear", "rename", "move",
     "new_folder",
@@ -156,10 +157,16 @@ def app_delete_conversation(title: str = "") -> str:
 
 
 @skill(
-    "app_show_image",
-    "Find a web picture, show it on Vision in the hands' circle. No browser needed.",
-    _schema(query=_text("what to look for, e.g. Tesla logo")),
+    "app_picture",
+    "Web pictures on Vision, in the hands' circle. No browser needed.",
+    _schema(
+        action=_enum(PICTURE_ACTIONS),
+        query=_text("what to show, e.g. Tesla logo (show, replace)"),
+    ),
 )
-def app_show_image(query: str) -> str:
+def app_picture(
+    action: Literal["show", "replace", "another", "close", "close_all"],
+    query: str = "",
+) -> str:
     # Several web sources may be tried in turn: more time than other tools.
-    return _call("app_show_image", timeout=45, query=query)
+    return _call("app_picture", timeout=45, action=action, query=query)
