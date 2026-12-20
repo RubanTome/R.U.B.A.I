@@ -9,12 +9,17 @@
    the computer and no gesture reaches the AI (0 token). The gesture rules
    live in vision-gestures.js.
 
+   The tracking itself runs in a Web Worker (its own thread): the page keeps
+   drawing, moving windows and laying out text while the next image is
+   read, so the frame rate stays steady. Where a worker cannot run
+   MediaPipe, it runs on the page as before.
+
    window.RubaiHands:
      start() / stop()          the camera and the tracking (remembered for the tab)
      layout(mode, stage)       "corner" (default) or "full": the video fills `stage`
      resolve = (x, y) => ...   what the finger points at (see defaultResolve)
      onHands(hands, state)     called each frame with the hands in screen pixels
-     windowAt = (x, y) => ...  the chat window at that point (frame over it = resize)
+     windows = () => [...]     the open windows {id, x, y, width, height} (pinch = resize)
      onGesture(event)          frame / grab / move / release / fling / click / resize
      fullscreen()              toggle the browser's full screen */
 (function () {
@@ -25,7 +30,9 @@
   const KEY = "rubai.hands";
   const CLICKABLE = 'a[href], button, input, select, textarea, summary, label[for], [role="button"], [role="tab"], [role="link"], [role="option"], [role="switch"]';
 
-  let landmarker = null;
+  let landmarker = null; // on the page (when the worker could not start)
+  let worker = null; // or in a Web Worker
+  let busy = false; // an image is in the worker, waiting for its hands
   let connections = [];
   let stream = null;
   let running = false;
@@ -175,20 +182,104 @@
   }
 
   // ---------------------------------------------------------- MediaPipe
+  const OPTIONS = {
+    runningMode: "VIDEO",
+    numHands: 2,
+    // Keep following a moving hand instead of searching for it again
+    // (searching is slower and loses the hand for a few frames).
+    minHandDetectionConfidence: 0.5,
+    minHandPresenceConfidence: 0.5,
+    minTrackingConfidence: 0.4,
+  };
+
+  // The worker: loads MediaPipe, then gets one camera image at a time (an
+  // ImageBitmap, handed over without a copy) and sends back the hands.
+  const WORKER = `
+    let landmarker = null;
+    self.onmessage = async ({ data: m }) => {
+      if (m.type === "init") {
+        try {
+          const { FilesetResolver, HandLandmarker } = await import(m.mediapipe + "/vision_bundle.mjs");
+          // The "module" build: a worker of type module cannot importScripts.
+          const files = await FilesetResolver.forVisionTasks(m.mediapipe + "/wasm", true);
+          const options = (delegate) => ({ ...m.options, baseOptions: { modelAssetPath: m.model, delegate } });
+          let delegate = "GPU";
+          try {
+            landmarker = await HandLandmarker.createFromOptions(files, options("GPU"));
+          } catch {
+            delegate = "CPU";
+            landmarker = await HandLandmarker.createFromOptions(files, options("CPU"));
+          }
+          self.postMessage({ type: "ready", delegate, connections: HandLandmarker.HAND_CONNECTIONS });
+        } catch (e) {
+          self.postMessage({ type: "error", message: String((e && e.message) || e) });
+        }
+        return;
+      }
+      const started = performance.now();
+      let hands = { landmarks: [], handedness: [] };
+      try {
+        const r = landmarker.detectForVideo(m.image, m.time);
+        hands = {
+          landmarks: r.landmarks.map((h) => h.map((p) => ({ x: p.x, y: p.y }))),
+          handedness: r.handedness.map((h) => [{ categoryName: h[0] ? h[0].categoryName : "" }]),
+        };
+      } catch (e) {
+        console.warn("Hand tracking frame skipped:", e);
+      }
+      m.image.close();
+      self.postMessage({ type: "hands", time: m.time, ms: performance.now() - started, ...hands });
+    };`;
+
+  function startWorker() {
+    return new Promise((resolve, reject) => {
+      let w;
+      try {
+        const url = URL.createObjectURL(new Blob([WORKER], { type: "text/javascript" }));
+        w = new Worker(url, { type: "module" });
+        URL.revokeObjectURL(url);
+      } catch (e) {
+        reject(e);
+        return;
+      }
+      w.onerror = (e) => {
+        w.terminate();
+        reject(new Error(e.message || "worker failed"));
+      };
+      w.onmessage = ({ data }) => {
+        if (data.type === "error") {
+          w.terminate();
+          reject(new Error(data.message));
+        } else if (data.type === "ready") {
+          api.delegate = `${data.delegate} · worker`;
+          connections = data.connections;
+          w.onmessage = ({ data: m }) => gotHands(m);
+          w.onerror = null;
+          resolve(w);
+        }
+      };
+      w.postMessage({ type: "init", mediapipe: MEDIAPIPE, model: MODEL, options: OPTIONS });
+    });
+  }
+
+  async function loadEngine() {
+    if (worker || landmarker) return;
+    if (typeof Worker === "function" && typeof createImageBitmap === "function" && !api.noWorker) {
+      try {
+        worker = await startWorker();
+        return;
+      } catch (e) {
+        console.warn("Hand tracking runs on the page (no worker):", e);
+      }
+    }
+    await loadLandmarker();
+  }
+
   async function loadLandmarker() {
     if (landmarker) return landmarker;
     const { FilesetResolver, HandLandmarker } = await import(`${MEDIAPIPE}/vision_bundle.mjs`);
     const files = await FilesetResolver.forVisionTasks(`${MEDIAPIPE}/wasm`);
-    const options = (delegate) => ({
-      baseOptions: { modelAssetPath: MODEL, delegate },
-      runningMode: "VIDEO",
-      numHands: 2,
-      // Keep following a moving hand instead of searching for it again
-      // (searching is slower and loses the hand for a few frames).
-      minHandDetectionConfidence: 0.5,
-      minHandPresenceConfidence: 0.5,
-      minTrackingConfidence: 0.4,
-    });
+    const options = (delegate) => ({ ...OPTIONS, baseOptions: { modelAssetPath: MODEL, delegate } });
     try {
       landmarker = await HandLandmarker.createFromOptions(files, options("GPU"));
       api.delegate = "GPU";
@@ -212,7 +303,7 @@
     try {
       video.srcObject = stream;
       await video.play();
-      await loadLandmarker();
+      await loadEngine();
     } catch (e) {
       stop();
       throw e;
@@ -232,6 +323,7 @@
     stream = null;
     video.srcObject = null;
     lastVideoTime = -1;
+    busy = false;
     if (tracker) tracker.reset();
     corner.hidden = true;
     cursor.hidden = true;
@@ -243,21 +335,48 @@
   }
 
   // ---------------------------------------------------------- the loop
+  // Each new camera image is read once. With the worker, one image at a time
+  // is on its way: the next one leaves as soon as its hands come back.
   function loop() {
     if (!running) return;
-    const now = performance.now();
-    if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
-      lastVideoTime = video.currentTime;
-      let result = null;
-      try {
-        result = landmarker.detectForVideo(video, now);
-      } catch (e) {
-        console.warn("Hand tracking frame skipped:", e);
-      }
-      api.detectMs = api.detectMs * 0.9 + (performance.now() - now) * 0.1;
-      track(filterHands(result, now), now);
-    }
+    nextImage();
     requestAnimationFrame(loop);
+  }
+
+  function nextImage() {
+    if (busy || video.readyState < 2 || video.currentTime === lastVideoTime) return;
+    lastVideoTime = video.currentTime;
+    const now = performance.now();
+    if (worker) {
+      busy = true;
+      createImageBitmap(video)
+        .then((image) => {
+          if (!running) {
+            image.close();
+            busy = false;
+            return;
+          }
+          worker.postMessage({ type: "frame", image, time: now }, [image]);
+        })
+        .catch(() => (busy = false));
+      return;
+    }
+    let result = null;
+    try {
+      result = landmarker.detectForVideo(video, now);
+    } catch (e) {
+      console.warn("Hand tracking frame skipped:", e);
+    }
+    api.detectMs = api.detectMs * 0.9 + (performance.now() - now) * 0.1;
+    track(filterHands(result, now), now);
+  }
+
+  function gotHands(m) {
+    busy = false;
+    if (!running || m.type !== "hands") return;
+    api.detectMs = api.detectMs * 0.9 + m.ms * 0.1;
+    track(filterHands(m, m.time), m.time);
+    nextImage(); // a newer image may be waiting already
   }
 
   // ---------------------------------------------------------- smoothing
@@ -304,8 +423,19 @@
     return out;
   }
 
+  // What lies under a point, asked several times per image (the gestures,
+  // the highlight): looked up once. Each lookup can make the browser lay
+  // out the page again, the costliest part of a frame after the tracking.
+  let resolved = new Map();
+  function resolveOnce(x, y) {
+    const key = `${Math.round(x)},${Math.round(y)}`;
+    if (!resolved.has(key)) resolved.set(key, api.resolve(x, y));
+    return resolved.get(key);
+  }
+
   // raw: MediaPipe hands (0..1). Also used by tests with made-up hands.
   function track(raw, now) {
+    resolved = new Map();
     const hands = raw.map(mapper(innerWidth, innerHeight));
     for (const event of tracker.update(hands, now, { width: innerWidth, height: innerHeight })) {
       if (event.type === "click") click(event);
@@ -328,7 +458,7 @@
 
   let hit = null;
   function markHit(cursor) {
-    const target = cursor ? api.resolve(cursor.x, cursor.y) : null;
+    const target = cursor ? resolveOnce(cursor.x, cursor.y) : null;
     const el = target && target.kind === "click" ? target.id : null;
     if (el === hit) return;
     if (hit) hit.classList.remove("hands-hit");
@@ -465,15 +595,15 @@
     },
     remembered: () => sessionStorage.getItem(KEY) === "on",
     resolve: defaultResolve,
-    windowAt: () => null, // (x, y) => the chat window there, for the resize gesture
+    windows: () => [], // the open windows {id, x, y, width, height}, for the pinch resize
     onHands: () => {},
     onGesture: () => {},
     onStop: () => {},
     // frames: true on pages that open chat windows with the frame gesture.
     configure({ frames = false } = {}) {
       tracker = new RubaiGestures.GestureTracker({
-        hitTest: (x, y) => api.resolve(x, y),
-        windowAt: (x, y) => api.windowAt(x, y),
+        hitTest: (x, y) => resolveOnce(x, y),
+        windows: () => api.windows(),
         // The points are already smoothed (One Euro): follow them closely.
         options: { frames, smoothing: 0.85 },
       });

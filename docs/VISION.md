@@ -10,7 +10,7 @@ The **Vision** page (`/vision`) lets you drive R.U.B.A.I with your hands.
 | **Point**: one index finger out, resting on a window for about 0.4 s | The window is grabbed and follows your finger |
 | **Open or close the hand** (or take it out of view) | The window is let go |
 | **Throw**: while holding a window, swing your finger hard to the left or the right | The window flies off that side and closes (its conversation stays saved) |
-| **Resize**: make the frame over an open window (the middle of the frame on it) and hold about 0.3 s | The window snaps to the frame, then grows or shrinks as you spread or close your hands; drop them to keep the size |
+| **Resize**: pinch (thumb and index tips together) the top-left corner of a window with one hand and its top-right corner with the other, for a blink | The window is caught by its corners: spread your hands to make it bigger, bring them closer to make it smaller (it keeps its shape), move them to carry it. Open your fingers to keep the size |
 | **Point** at any button, link or field of the app and rest about 0.75 s (the ring fills, the target is outlined in green) | It is clicked (a text field gets the focus) |
 
 ## Voice assistant: two claps
@@ -72,8 +72,9 @@ Voice page.
 
 - `web/hands.js`, loaded on every page, opens the camera and runs MediaPipe's
   **Hand Landmarker** (21 points per hand, up to two hands) on every video
-  frame, in the browser (WebAssembly, on the GPU when it can). It draws the
-  cursor and the corner camera and clicks what the finger rests on.
+  frame, in the browser (WebAssembly, on the GPU when it can), inside a Web
+  Worker. It draws the cursor and the corner camera and clicks what the
+  finger rests on.
 - `web/vision.js` is the Vision page: the big camera view and the chat windows.
 - `web/vision-clap.js` hears the double clap (pure `ClapDetector`, plus a
   small microphone reader).
@@ -97,7 +98,21 @@ Voice page.
 ## Speed and smoothness
 
 The Vision bar shows the tracked frames per second, where the hand model
-runs (**GPU** or **CPU**) and its time per frame.
+runs (**GPU** or **CPU**, and **worker** when it has its own thread) and its
+time per frame. The aim is a steady 25 to 30 fps.
+
+- The hand model runs in a **Web Worker**, its own thread: the page keeps
+  drawing, moving windows and laying out the chats while the next camera
+  image is read, instead of waiting for it. Each camera image goes over as an
+  `ImageBitmap` (no copy), one at a time, the next one as soon as the hands
+  come back. Where a worker cannot run MediaPipe, it runs on the page.
+- Windows move with the CSS `translate` property and their sizes are kept in
+  JavaScript: nothing reads the page layout on each frame (each read could
+  make the browser lay out every chat again, slower and slower as the
+  conversations grow). While the pinch resizes a window it is only zoomed;
+  its text is laid out again once, when the fingers let go.
+- What lies under the finger is looked up once per frame, and the Vision bar
+  is only touched when its numbers change.
 
 - The camera is asked for 640×360 at 30 fps: MediaPipe shrinks the image to
   about 200 px anyway, so a bigger image only costs time.

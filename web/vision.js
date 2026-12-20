@@ -6,8 +6,8 @@
 //   - frame a rectangle with both hands: a chat window opens there
 //   - point at a window and rest a moment: it follows your finger
 //   - throw a held window hard to the left or the right: it closes
-//   - frame a rectangle over an open window: it stretches or shrinks with
-//     your hands
+//   - pinch the two top corners of a window (thumb and index together, one
+//     hand on each corner): spread or close the hands to resize it
 //   - point at a button or a link and rest a moment: it is clicked
 //   - clap twice: the voice assistant listens (a spinning logo in a corner);
 //     while it is on, make a circle with both hands and ask for a picture
@@ -30,6 +30,7 @@ const miniBtn = $("toggle-mini");
 
 let frames = 0;
 let fpsSince = performance.now();
+let handsShown = -1;
 
 // ------------------------------------------------------------ helpers
 function showError(text) {
@@ -122,9 +123,13 @@ function onHands(hands) {
     frames = 0;
     fpsSince = now;
   }
+  // Touch the page only when something changed: every change costs a layout.
   const count = hands.length;
-  $("hud-hands").textContent = count === 0 ? "No hands" : count === 1 ? "1 hand" : "2 hands";
-  $("hud-dot").classList.toggle("on", count > 0);
+  if (count !== handsShown) {
+    handsShown = count;
+    $("hud-hands").textContent = count === 0 ? "No hands" : count === 1 ? "1 hand" : "2 hands";
+    $("hud-dot").classList.toggle("on", count > 0);
+  }
 }
 
 // ------------------------------------------------------------ chat windows
@@ -132,15 +137,23 @@ const windows = new Map();
 let nextId = 1;
 let topZ = 1;
 
+// Sizes are kept in the window objects: reading them from the page each
+// frame would make the browser lay it out again and again.
 function windowAt(x, y) {
   let best = null;
   for (const win of windows.values()) {
     if (win.flung) continue;
-    const { x: wx, y: wy } = win;
-    const { offsetWidth: w, offsetHeight: h } = win.el;
-    if (x >= wx && x <= wx + w && y >= wy && y <= wy + h && (!best || win.z > best.z)) best = win;
+    if (x >= win.x && x <= win.x + win.w && y >= win.y && y <= win.y + win.h && (!best || win.z > best.z)) best = win;
   }
   return best ? best.id : null;
+}
+
+// The open windows for the pinch on their corners, the top one last.
+function windowRects() {
+  return [...windows.values()]
+    .filter((win) => !win.flung)
+    .sort((a, b) => a.z - b.z)
+    .map((win) => ({ id: win.id, x: win.x, y: win.y, width: win.w, height: win.h }));
 }
 
 function markWindows() {
@@ -166,8 +179,10 @@ function onGesture(event) {
   } else if (event.type === "fling" && win) {
     win.fling(event.direction);
   } else if (event.type === "resize" && win) {
-    win.raise();
-    win.resize(event.box);
+    if (!win.base) win.raise();
+    win.stretch(event.box, event.scale);
+  } else if (event.type === "resize-end" && win) {
+    win.settle();
   }
 }
 
@@ -186,8 +201,11 @@ class FloatWindow {
     this.id = nextId++;
     this.offset = { x: 0, y: 0 };
     this.el = el;
-    this.el.style.width = `${Math.round(w)}px`;
-    this.el.style.height = `${Math.round(h)}px`;
+    this.w = Math.round(w); // its size on screen (kept here, see windowAt)
+    this.h = Math.round(h);
+    this.base = null; // its size when the pinch caught it, while resizing
+    this.el.style.width = `${this.w}px`;
+    this.el.style.height = `${this.h}px`;
     this.el.querySelector(".cw-close").addEventListener("click", () => this.close());
     this.el.addEventListener("pointerdown", () => this.raise());
     this.dragWithMouse(handle || this.el);
@@ -197,26 +215,47 @@ class FloatWindow {
     windows.set(this.id, this);
   }
 
+  // Moved with `translate`: the browser only slides the finished picture of
+  // the window (no layout, no repaint), the cheapest move there is.
   place(x, y) {
     const { width, height } = stageSize();
-    const w = this.el.offsetWidth, h = this.el.offsetHeight;
+    const w = this.w, h = this.h;
     this.x = Math.min(Math.max(x, 8 - w * 0.6), width - w * 0.4 - 8);
     this.y = Math.min(Math.max(y, 8), height - 48);
     this.el.style.transform = "";
-    this.el.style.left = `${Math.round(this.x)}px`;
-    this.el.style.top = `${Math.round(this.y)}px`;
+    this.el.style.translate = `${Math.round(this.x)}px ${Math.round(this.y)}px`;
   }
 
-  // Fills the box framed by the hands, never smaller than a usable chat
-  // (a picture can be smaller).
-  resize(box) {
+  // Caught by its top corners: it grows or shrinks (same shape) to fill the
+  // box between the hands, never smaller than a usable chat (a picture can
+  // be smaller). While the hands move it is only zoomed, which costs
+  // nothing; its real size (the text laid out again) comes when they let go.
+  stretch(box, scale) {
+    if (!this.base) {
+      this.base = { w: this.w, h: this.h };
+      this.el.style.transformOrigin = "0 0";
+    }
     const { width, height } = stageSize();
+    const { w, h } = this.base;
     const minW = this.log ? MIN_W : 120, minH = this.log ? MIN_H : 120;
-    const w = Math.min(Math.max(box.width, minW), width - 16);
-    const h = Math.min(Math.max(box.height, minH), height - 16);
-    this.el.style.width = `${Math.round(w)}px`;
-    this.el.style.height = `${Math.round(h)}px`;
-    this.place(box.x + (box.width - w) / 2, box.y + (box.height - h) / 2);
+    const s = Math.min(Math.max(scale, minW / w, minH / h), (width - 16) / w, (height - 16) / h);
+    this.w = w * s;
+    this.h = h * s;
+    this.el.style.scale = s.toFixed(4);
+    // Centred on the hands when it could not follow them all the way.
+    this.place(box.x + (box.width - this.w) / 2, box.y);
+  }
+
+  // The hands let go: the window keeps its new size, for real.
+  settle() {
+    if (!this.base) return;
+    this.base = null;
+    this.w = Math.round(this.w);
+    this.h = Math.round(this.h);
+    this.el.style.scale = "";
+    this.el.style.transformOrigin = "";
+    this.el.style.width = `${this.w}px`;
+    this.el.style.height = `${this.h}px`;
     if (this.log) this.log.scrollTop = this.log.scrollHeight;
   }
 
@@ -250,7 +289,7 @@ class FloatWindow {
     this.flung = true;
     const { width } = stageSize();
     const sign = direction === "left" ? -1 : 1;
-    const away = sign > 0 ? width - this.x + 40 : this.x + this.el.offsetWidth + 40;
+    const away = sign > 0 ? width - this.x + 40 : this.x + this.w + 40;
     this.el.classList.remove("grabbed", "hover");
     this.el.classList.add("flung");
     this.el.style.transform = `translateX(${Math.round(sign * away)}px) rotate(${sign * 12}deg) scale(0.9)`;
@@ -577,7 +616,7 @@ function onCircle(box) {
   spot = box;
   // A picture already shown in this talk moves to the new circle.
   if (lastPicture && windows.has(lastPicture.id)) {
-    const w = lastPicture.el.offsetWidth;
+    const w = lastPicture.w;
     lastPicture.place(box.x + box.width / 2 - w / 2, box.y + box.height / 2 - w / 2);
     lastPicture.raise();
     spot = null;
@@ -624,7 +663,7 @@ const handlers = { vision_image: showPicture };
 // ------------------------------------------------------------ wiring
 Hands.configure({ frames: true });
 Hands.resolve = resolve;
-Hands.windowAt = windowAt;
+Hands.windows = windowRects;
 Hands.onHands = onHands;
 Hands.onGesture = onGesture;
 Hands.onStop = stopped;
