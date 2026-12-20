@@ -1,0 +1,22 @@
+# Lets "pip install -e ." add the `rubai` command (see scripts/install.ps1).
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rubai"
+description = "A personal voice assistant in the spirit of J.A.R.V.I.S, powered by Claude."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dynamic = ["version", "dependencies"]
+
+[project.scripts]
+rubai = "rubai.cli:main"
+
+[tool.setuptools.dynamic]
+version = { file = "version.txt" }
+dependencies = { file = "requirements.txt" }
+
+[tool.setuptools.packages.find]
+include = ["rubai*"]
