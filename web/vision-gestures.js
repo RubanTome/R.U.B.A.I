@@ -17,9 +17,9 @@
      to let it go.
    - Fling: while holding a window, throw it hard to the left or the right
      and it flies off and closes, like swiping away a card.
-   - Resize: pinch (thumb and index tips together) the top-left corner of a
-     window with one hand and its top-right corner with the other. Held a
-     blink, the window is caught by its corners: spread the hands to make it
+   - Resize: pinch a window (thumb and index tips together) with both hands,
+     one on its left half and one on its right half, best near its top
+     corners. Held a blink, the window is caught: spread the hands to make it
      bigger, bring them closer to make it smaller (it keeps its shape), move
      them to carry it. Open the fingers to let it go.
    - Circle (only while the voice assistant listens, option `circles`): both
@@ -35,11 +35,11 @@
 
   const DEFAULTS = {
     frameHoldMs: 650, // keep the frame still this long to open a window
-    pinchClose: 0.35, // thumb and index tips closer than this many palms: a pinch
-    pinchOpen: 0.6, // a pinch holding a window lets go past this many palms
-    pinchReach: 0.06, // a pinch this close to a window corner (share of the diagonal) takes it
-    pinchHoldMs: 150, // both corners pinched this long to catch the window
-    pinchGraceMs: 250, // a pinch lost for less than this still holds the window
+    pinchClose: 0.45, // thumb and index tips closer than this many palms: a pinch
+    pinchOpen: 0.75, // a pinch holding a window lets go past this many palms
+    pinchReach: 0.08, // a pinch this far outside a window (share of the diagonal) still takes it
+    pinchHoldMs: 120, // both hands pinching the window this long to catch it
+    pinchGraceMs: 300, // a pinch lost for less than this still holds the window
     frameGraceMs: 180, // a frame lost for less than this still counts
     frameDrift: 0.07, // the frame may move this much (share of the diagonal) while held
     frameMinWidth: 0.14, // smallest frame, share of the stage width
@@ -184,7 +184,7 @@
 
     reset() {
       this.frame = null; // {box, anchor, since, seen}
-      this.pinch = null; // {id, since, seen, held, rect, offsets}: two pinches on a window's top corners
+      this.pinch = null; // {id, since, seen, held, rect, from}: two pinches on a window
       this.circle = null; // {box, anchor, since, seen, sent}
       this.armed = true;
       this.lastBoxAt = -Infinity;
@@ -210,6 +210,9 @@
       // Pinch (two hands on a window's top corners): resizes it.
       const pinching = !ring && this.trackPinch(poses, now, size, events);
       this.state.resizing = this.pinch && this.pinch.held ? this.pinch.id : null;
+      // The pinching fingers, drawn so you see the pinch was understood.
+      this.state.pinches = poses.filter((h) => h.pinchGap < (this.pinch ? this.o.pinchOpen : this.o.pinchClose)).map((h) => h.pinchAt);
+      this.state.pinchCaught = !!(this.pinch && this.pinch.held);
 
       // Frame (two hands): takes over pointing while it is made.
       const box = !ring && !pinching && this.o.frames && poses.length >= 2 ? frameBox(poses[0], poses[1], size, this.o) : null;
@@ -218,7 +221,10 @@
       // Point (one index finger). Two L hands never point.
       let pointer = null;
       if (!ring && !pinching && !this.circle && !box && !this.frame && !(poses.length >= 2 && poses.every((p) => p.lShape))) {
-        pointer = poses.find((p) => p.pointing && !p.lShape) || poses.find((p) => p.pointing) || null;
+        // A pinching hand (thumb on the index tip) is not pointing: it would
+        // grab and drag the window it is about to resize.
+        const free = poses.filter((p) => p.pinchGap >= this.o.pinchClose);
+        pointer = free.find((p) => p.pointing && !p.lShape) || free.find((p) => p.pointing) || null;
       }
       this.trackPointer(pointer, now, events, size);
       return events;
@@ -292,24 +298,23 @@
       }
     }
 
-    // Two pinches, one on each top corner of a window: held pinchHoldMs, the
-    // window is caught. The pinches then carry its top corners: the gap
-    // between the hands gives the width, the height follows (same shape).
-    // Returns true while the pinches are busy with a window (no pointing).
+    // Two pinches on one window, one on its left half and one on its right
+    // half: held pinchHoldMs, the window is caught. Then it zooms around the
+    // hands: the gap between them sets the size (same shape), their middle
+    // carries it. Returns true while the pinches are busy with a window.
     trackPinch(poses, now, size, events) {
       const o = this.o;
       const p = this.pinch;
       const pair = poses.length >= 2 ? [poses[0], poses[1]].sort((a, b) => a.pinchAt.x - b.pinchAt.x) : null;
       if (p && p.held) {
         if (pair && pair.every((h) => h.pinchGap < o.pinchOpen)) {
-          const [left, right] = pair;
-          const r = p.rect;
-          const x = left.pinchAt.x + p.offsets[0].x;
-          const xRight = right.pinchAt.x + p.offsets[1].x;
-          const y = (left.pinchAt.y + p.offsets[0].y + right.pinchAt.y + p.offsets[1].y) / 2;
-          const scale = Math.max(xRight - x, 1) / r.width;
+          const [l, r] = [pair[0].pinchAt, pair[1].pinchAt];
+          const scale = Math.max(dist(l, r), 1) / p.from.gap;
+          const mx = (l.x + r.x) / 2, my = (l.y + r.y) / 2;
+          const w = p.rect.width * scale, h = p.rect.height * scale;
+          const x = mx - p.from.dx * scale, y = my - p.from.dy * scale;
           p.seen = now;
-          events.push({ type: "resize", id: p.id, scale, box: { x, y, width: r.width * scale, height: r.height * scale } });
+          events.push({ type: "resize", id: p.id, scale, box: { x, y, width: w, height: h } });
         } else if (now - p.seen > o.pinchGraceMs) {
           events.push({ type: "resize-end", id: p.id });
           this.pinch = null;
@@ -317,8 +322,8 @@
         }
         return true;
       }
-      // Not holding a window yet: are both hands pinching its top corners?
-      const found = pair && pair.every((h) => h.pinchGap < o.pinchClose) ? this.cornersAt(pair[0].pinchAt, pair[1].pinchAt, size) : null;
+      // Not holding a window yet: are both hands pinching the same one?
+      const found = pair && pair.every((h) => h.pinchGap < o.pinchClose) ? this.pinchedAt(pair[0].pinchAt, pair[1].pinchAt, size) : null;
       if (!found) {
         if (p && now - p.seen > o.pinchGraceMs) this.pinch = null;
         return !!this.pinch;
@@ -330,14 +335,12 @@
       p.seen = now;
       if (now - p.since >= o.pinchHoldMs) {
         const r = found;
+        const [l, rt] = [pair[0].pinchAt, pair[1].pinchAt];
+        const mx = (l.x + rt.x) / 2, my = (l.y + rt.y) / 2;
         p.held = true;
         p.rect = { width: r.width, height: r.height };
-        // Where each finger holds its corner, so the window does not jump.
-        p.offsets = [
-          { x: r.x - pair[0].pinchAt.x, y: r.y - pair[0].pinchAt.y },
-          { x: r.x + r.width - pair[1].pinchAt.x, y: r.y - pair[1].pinchAt.y },
-        ];
-        // The window under the hand is no longer grabbed by the finger.
+        // Where the window sits from the middle of the hands, so it does not jump.
+        p.from = { gap: Math.max(dist(l, rt), 1), dx: mx - r.x, dy: my - r.y };
         if (this.grabbed === r.id) this.grabbed = null;
         this.hover = null;
         events.push({ type: "resize", id: r.id, scale: 1, box: { x: r.x, y: r.y, width: r.width, height: r.height } });
@@ -345,19 +348,18 @@
       return true;
     }
 
-    // The window whose top-left corner is near `left` and top-right corner
-    // near `right` (the closest, the top one if two are as close), or null.
-    cornersAt(left, right, size) {
+    // The window pinched by both hands: `left` on its left half and `right`
+    // on its right half, each on it or a little outside (pinchReach). The
+    // top window wins.
+    pinchedAt(left, right, size) {
       const reach = this.o.pinchReach * Math.hypot(size.width, size.height);
-      let best = null, bestDist = Infinity;
+      let best = null;
       for (const r of this.windows() || []) {
-        const dl = dist(left, { x: r.x, y: r.y });
-        const dr = dist(right, { x: r.x + r.width, y: r.y });
-        if (dl > reach || dr > reach) continue;
-        if (dl + dr <= bestDist) {
-          best = r;
-          bestDist = dl + dr;
-        }
+        const midX = r.x + r.width / 2;
+        const inY = (pt) => pt.y >= r.y - reach && pt.y <= r.y + r.height + reach;
+        const okLeft = left.x >= r.x - reach && left.x <= midX && inY(left);
+        const okRight = right.x >= midX && right.x <= r.x + r.width + reach && inY(right);
+        if (okLeft && okRight) best = r; // the list ends with the top window
       }
       return best;
     }

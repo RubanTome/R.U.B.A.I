@@ -82,6 +82,15 @@
   framer.setAttribute("aria-hidden", "true");
   framer.innerHTML = "<i></i><i></i><i></i><i></i><b></b>";
   const framerBar = framer.querySelector("b");
+  // A ring on each pinching hand (thumb and index together): blue while it
+  // looks for a window, green once a window is caught.
+  const pinchDots = [0, 1].map(() => {
+    const dot = document.createElement("div");
+    dot.className = "hands-pinch";
+    dot.hidden = true;
+    dot.setAttribute("aria-hidden", "true");
+    return dot;
+  });
 
   const toast = document.createElement("div");
   toast.className = "hands-toast";
@@ -105,6 +114,9 @@
     .hc-dwell { stroke: #9fe1ff; stroke-width: 4; }
     .hc-dot { fill: #e8f7ff !important; stroke: none; }
     .hands-cursor.grab .hc-ring, .hands-cursor.grab .hc-dwell, .hands-cursor.kind-grab .hc-dwell { stroke: #5cf2c0; }
+    .hands-pinch { position: fixed; left: -14px; top: -14px; width: 28px; height: 28px; z-index: 2147483000; pointer-events: none; will-change: transform;
+      border-radius: 50%; border: 3px solid #9fe1ff; background: rgba(47, 168, 255, 0.25); box-shadow: 0 0 10px rgba(47, 168, 255, 0.9); }
+    .hands-pinch.caught { border-color: #5cf2c0; background: rgba(92, 242, 192, 0.3); box-shadow: 0 0 14px rgba(92, 242, 192, 0.9); }
     .hands-frame { position: fixed; left: 0; top: 0; z-index: 2147482500; pointer-events: none; will-change: transform, width, height;
       background: rgba(47, 168, 255, var(--fill, 0.05)); }
     .hands-frame i { position: absolute; width: 22%; height: 22%; border: 0 solid #9fe1ff; box-shadow: 0 0 8px rgba(47, 168, 255, 0.8); opacity: var(--edge, 0.4); }
@@ -146,7 +158,7 @@
 
   function mountChrome() {
     if (!css.isConnected) document.head.append(css);
-    for (const el of [corner, cursor, framer, toast]) if (!el.isConnected) document.body.append(el);
+    for (const el of [corner, cursor, framer, toast, ...pinchDots]) if (!el.isConnected) document.body.append(el);
   }
 
   // ---------------------------------------------------------- layout
@@ -328,6 +340,7 @@
     corner.hidden = true;
     cursor.hidden = true;
     framer.hidden = true;
+    for (const dot of pinchDots) dot.hidden = true;
     smooth.clear();
     document.body.classList.remove("hands-live");
     markHit(null);
@@ -477,6 +490,14 @@
 
   // ---------------------------------------------------------- drawing
   function drawCursor(state) {
+    const pinches = state.pinches || [];
+    pinchDots.forEach((dot, i) => {
+      const at = pinches[i];
+      dot.hidden = !at;
+      if (!at) return;
+      dot.style.transform = `translate(${at.x}px, ${at.y}px)`;
+      dot.classList.toggle("caught", !!state.pinchCaught);
+    });
     if (state.frame) {
       const { x, y, width, height } = state.frame;
       framer.hidden = false;
