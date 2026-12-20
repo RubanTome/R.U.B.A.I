@@ -39,10 +39,14 @@ same talk moves the picture there.
   never wakes it).
 - If the page was reopened without a click, the browser keeps the sound
   asleep: the button says **click to wake**, any click or key does it.
-- Pictures: the `app_show_image` tool (`rubai/image_search.py`) asks
-  DuckDuckGo images, then Wikimedia Commons, with no API key, and sends
-  a few picture addresses to the page; the browser shows the first one that
-  loads. Asked from another page, it opens Vision first.
+- Pictures: the `app_show_image` tool (`rubai/image_search.py`) tries
+  Bing images, DuckDuckGo images, Wikipedia (the main picture of the best
+  article, a logo for a company) and Wikimedia Commons, in that order, with
+  no API key, and sends a few picture addresses to the page; the browser
+  shows the first one that loads. Asked from another page, it opens Vision
+  first. The server log says which source answered or failed, and
+  `http://localhost:8000/api/image-search?q=anthropic+logo` shows what a
+  search returns.
 
 ## Hand control on every page
 
