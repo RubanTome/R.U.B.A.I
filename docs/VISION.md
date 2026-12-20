@@ -18,15 +18,21 @@ The **Vision** page (`/vision`) lets you drive R.U.B.A.I with your hands.
 Clap your hands twice (or press **Space**): R.U.B.A.I wakes up. A spinning
 logo in the top-left corner says it is listening and shows what it hears;
 it spins faster while it thinks and breathes while it talks. Talk, and it
-answers like on the Voice page, then goes back to sleep.
+answers like on the Voice page, then **listens again**, answer after answer,
+until you clap twice again (or press **Escape**): then it goes back to
+sleep. Silence does not put it to sleep. Space while it listens sends what
+it heard at once; Space while it talks cuts it and listens.
 
 While it is awake, make a **circle** with both hands: index fingertips
 touching on top, thumb tips touching below, an opening in the middle. Hold
 it a moment: a dashed ring marks the spot. Then ask for a picture, for
 example "find me the Tesla logo": R.U.B.A.I looks for it on the web and
 shows it inside the circle. The picture is a window like the others: grab
-it with your finger, move it, throw it away to close it. A new circle in the
-same talk moves the picture there.
+it with your finger, move it, throw it away to close it. A new circle moves
+the picture on top there.
+
+By voice: "close it", "close them all", "show me another one" (the next
+result of the same search), "replace it with the Google logo".
 
 - The **Clap ×2** button in the Vision bar turns the claps on or off
   (remembered). The browser asks for the microphone once.
@@ -35,16 +41,19 @@ same talk moves the picture there.
   A clap is a loud, very short, sudden sound; two of them 0.1 to 0.75 s
   apart, with quiet around, make a double clap. Speech and music do not.
   The thresholds are in `DEFAULTS` at the top of `web/vision-clap.js`.
-- Claps are ignored while R.U.B.A.I listens, thinks or talks (its own voice
-  never wakes it).
+- While it is awake, every sentence heard goes to the AI: put it to sleep
+  when you stop talking to it.
 - If the page was reopened without a click, the browser keeps the sound
   asleep: the button says **click to wake**, any click or key does it.
-- Pictures: the `app_show_image` tool (`rubai/image_search.py`) tries
-  Bing images, DuckDuckGo images, Wikipedia (the main picture of the best
-  article, a logo for a company) and Wikimedia Commons, in that order, with
-  no API key, and sends a few picture addresses to the page; the browser
-  shows the first one that loads. Asked from another page, it opens Vision
-  first. The server log says which source answered or failed, and
+- Pictures: the `app_picture` tool (`rubai/image_search.py`, actions show,
+  replace, another, close, close_all) asks several sources with no API key.
+  A **logo** comes first from the infobox of the company's Wikipedia
+  article (the real logo), then from Bing with transparent pictures only (no
+  photos of offices). Other pictures: Bing images, DuckDuckGo images, the
+  main picture of the best Wikipedia article, Wikimedia Commons. A few
+  picture addresses go to the page, which shows the first one that loads
+  and keeps the others for "another one". Asked from another page, it opens
+  Vision first. The server log says which source answered or failed, and
   `http://localhost:8000/api/image-search?q=anthropic+logo` shows what a
   search returns.
 
