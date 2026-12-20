@@ -10,7 +10,7 @@ The **Vision** page (`/vision`) lets you drive R.U.B.A.I with your hands.
 | **Point**: one index finger out, resting on a window for about 0.4 s | The window is grabbed and follows your finger |
 | **Open or close the hand** (or take it out of view) | The window is let go |
 | **Throw**: while holding a window, swing your finger hard to the left or the right | The window flies off that side and closes (its conversation stays saved) |
-| **Resize**: pinch (thumb and index tips together) the top-left corner of a window with one hand and its top-right corner with the other, for a blink | The window is caught by its corners: spread your hands to make it bigger, bring them closer to make it smaller (it keeps its shape), move them to carry it. Open your fingers to keep the size |
+| **Resize**: pinch the window (thumb and index tips together) with both hands, one on its left half and one on its right half (near the top corners is best); a ring shows on each pinch, green once the window is caught | The window is caught: spread your hands to make it bigger, bring them closer to make it smaller (it keeps its shape), move them to carry it. Open your fingers to keep the size |
 | **Point** at any button, link or field of the app and rest about 0.75 s (the ring fills, the target is outlined in green) | It is clicked (a text field gets the focus) |
 
 ## Voice assistant: two claps
