@@ -28,7 +28,7 @@ CHAT_ACTIONS = [
 ]  # fmt: skip
 
 
-def _call(tool: str, **arguments: str) -> str:
+def _call(tool: str, timeout: float = 20, **arguments: str) -> str:
     control = app_control.current
     if control is not None:
         return control.call(tool, arguments)
@@ -37,7 +37,7 @@ def _call(tool: str, **arguments: str) -> str:
         res = httpx.post(
             f"{url}/api/app-tool",
             json={"tool": tool, "arguments": arguments},
-            timeout=20,
+            timeout=timeout,
         )
         res.raise_for_status()
         return res.json()["text"]
@@ -157,8 +157,9 @@ def app_delete_conversation(title: str = "") -> str:
 
 @skill(
     "app_show_image",
-    "Find a web picture and show it on the Vision page, in the hands' circle.",
+    "Find a web picture, show it on Vision in the hands' circle. No browser needed.",
     _schema(query=_text("what to look for, e.g. Tesla logo")),
 )
 def app_show_image(query: str) -> str:
-    return _call("app_show_image", query=query)
+    # Several web sources may be tried in turn: more time than other tools.
+    return _call("app_show_image", timeout=45, query=query)
