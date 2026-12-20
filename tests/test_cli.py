@@ -41,7 +41,7 @@ def test_version(capsys):
 
 
 def test_banner_shows_logo_and_settings(monkeypatch):
-    monkeypatch.setattr(cli.shutil, "get_terminal_size", lambda *_: _Size(120))
+    monkeypatch.setattr(cli, "_columns", lambda: 120)
     text = cli.banner("http://localhost:8000")
     assert cli.EMBLEM[4] in text
     assert cli.WORDMARK[0] in text
@@ -55,7 +55,7 @@ def test_banner_shows_logo_and_settings(monkeypatch):
 
 
 def test_banner_stacks_in_a_narrow_terminal(monkeypatch):
-    monkeypatch.setattr(cli.shutil, "get_terminal_size", lambda *_: _Size(70))
+    monkeypatch.setattr(cli, "_columns", lambda: 70)
     lines = cli.banner("http://localhost:8000").splitlines()
     assert not any(cli.EMBLEM[1] in line and cli.WORDMARK[1] in line for line in lines)
 
@@ -66,7 +66,7 @@ def test_colors_do_not_count_in_the_width(monkeypatch):
 
 
 def test_doctor_reports_missing_claude_code(monkeypatch, capsys):
-    monkeypatch.setattr(cli.shutil, "which", lambda _: None)
+    monkeypatch.setattr(cli, "_claude_path", lambda: None)
     monkeypatch.setattr(cli, "_ollama_up", lambda _: False)
     monkeypatch.setattr(cli, "_port_free", lambda *_: True)
     monkeypatch.setattr("rubai.providers.startup_provider", lambda: "claude-code")
@@ -83,9 +83,3 @@ def test_start_opens_the_running_instance_instead_of_a_second_one(monkeypatch, c
     assert cli.cmd_start(args) == 0
     assert opened == ["http://localhost:8765"]
     assert "already running" in capsys.readouterr().out
-
-
-class _Size:
-    def __init__(self, columns):
-        self.columns = columns
-        self.lines = 30

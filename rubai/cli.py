@@ -176,6 +176,10 @@ def _ollama_up(base_url: str) -> bool:
         return False
 
 
+def _claude_path() -> str | None:
+    return shutil.which("claude")
+
+
 def checks() -> list[Check]:
     from .config import settings
     from .providers import startup_provider
@@ -190,7 +194,7 @@ def checks() -> list[Check]:
             + ("" if py >= (3, 11) else " (3.11+ needed)"),
         )
     ]
-    claude = shutil.which("claude")
+    claude = _claude_path()
     out.append(
         Check(
             "Claude Code",
@@ -271,8 +275,12 @@ def _version() -> str:
         return __version__
 
 
+def _columns() -> int:
+    return shutil.get_terminal_size((100, 30)).columns
+
+
 def banner(url: str) -> str:
-    cols = shutil.get_terminal_size((100, 30)).columns
+    cols = _columns()
     emblem = _gradient(EMBLEM)
     right = (
         _gradient(WORDMARK)
@@ -294,7 +302,7 @@ def banner(url: str) -> str:
 
 
 def _rule() -> str:
-    cols = min(shutil.get_terminal_size((100, 30)).columns, 100)
+    cols = min(_columns(), 100)
     return paint("─" * (cols - 4), DIM)
 
 
