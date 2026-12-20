@@ -6,6 +6,8 @@
 //   - frame a rectangle with both hands: a chat window opens there
 //   - point at a window and rest a moment: it follows your finger
 //   - throw a held window hard to the left or the right: it closes
+//   - frame a rectangle over an open window: it stretches or shrinks with
+//     your hands
 //   - point at a button or a link and rest a moment: it is clicked
 //   - clap twice: the voice assistant listens (a spinning logo in a corner);
 //     while it is on, make a circle with both hands and ask for a picture
@@ -142,10 +144,11 @@ function windowAt(x, y) {
 }
 
 function markWindows() {
-  const { grabbed, cursor } = Hands.tracker.state;
+  const { grabbed, cursor, resizing } = Hands.tracker.state;
   const hover = cursor && grabbed === null ? windowAt(cursor.x, cursor.y) : null;
   for (const win of windows.values()) {
     win.el.classList.toggle("grabbed", win.id === grabbed);
+    win.el.classList.toggle("resizing", win.id === resizing);
     win.el.classList.toggle("hover", win.id === hover);
   }
 }
@@ -162,6 +165,9 @@ function onGesture(event) {
     win.place(event.x + win.offset.x, event.y + win.offset.y);
   } else if (event.type === "fling" && win) {
     win.fling(event.direction);
+  } else if (event.type === "resize" && win) {
+    win.raise();
+    win.resize(event.box);
   }
 }
 
@@ -199,6 +205,19 @@ class FloatWindow {
     this.el.style.transform = "";
     this.el.style.left = `${Math.round(this.x)}px`;
     this.el.style.top = `${Math.round(this.y)}px`;
+  }
+
+  // Fills the box framed by the hands, never smaller than a usable chat
+  // (a picture can be smaller).
+  resize(box) {
+    const { width, height } = stageSize();
+    const minW = this.log ? MIN_W : 120, minH = this.log ? MIN_H : 120;
+    const w = Math.min(Math.max(box.width, minW), width - 16);
+    const h = Math.min(Math.max(box.height, minH), height - 16);
+    this.el.style.width = `${Math.round(w)}px`;
+    this.el.style.height = `${Math.round(h)}px`;
+    this.place(box.x + (box.width - w) / 2, box.y + (box.height - h) / 2);
+    if (this.log) this.log.scrollTop = this.log.scrollHeight;
   }
 
   raise() {
@@ -275,6 +294,10 @@ class ChatWindow extends FloatWindow {
     if (!text || this.send.disabled) return;
     this.input.value = "";
     this.send.disabled = true;
+    // Typed here: the answer is only written, never said (as on the Voice
+    // page). Kept for the tab so a page the answer moves to stays silent too.
+    sessionStorage.setItem("rubai.typed", "1");
+    Rubai.stopSpeaking();
     this.add("user", text);
     const bubble = this.add("assistant", "");
     bubble.classList.add("thinking");
@@ -301,17 +324,15 @@ class ChatWindow extends FloatWindow {
         this.el.querySelector(".cw-title").textContent = title;
       }
     }
-    // Shown as it is written, and said aloud if the voice is on.
+    // Shown as it is written. A typed question gets a written answer only.
     let written = "";
-    const voice = Rubai.readAloud() ? Rubai.liveSay() : null;
     const speaker = {
       feed: (chunk) => {
         written += chunk;
         bubble.textContent = written;
         this.log.scrollTop = this.log.scrollHeight;
-        if (voice) voice.feed(chunk);
       },
-      stop: () => voice && voice.stop(),
+      stop: () => {},
     };
     const done = await Rubai.chat(
       text,
@@ -319,7 +340,6 @@ class ChatWindow extends FloatWindow {
       { speaker, handlers: {}, home: "/" },
     );
     if (done.left) return;
-    if (voice) voice.finish();
     if (done.type === "done") {
       bubble.textContent = done.reply || written || "…";
     } else {
@@ -602,6 +622,7 @@ const handlers = { vision_image: showPicture };
 // ------------------------------------------------------------ wiring
 Hands.configure({ frames: true });
 Hands.resolve = resolve;
+Hands.windowAt = windowAt;
 Hands.onHands = onHands;
 Hands.onGesture = onGesture;
 Hands.onStop = stopped;
@@ -637,7 +658,7 @@ window.addEventListener("resize", resizeCanvas);
 if (Hands.remembered()) start();
 
 // Sent here by a voice command: say the rest of the answer.
-Rubai.resume(handlers, "/", (reply) => Rubai.speak(reply), () => {});
+Rubai.resume(handlers, "/", (reply) => Rubai.readAloud() && Rubai.speak(reply), () => {});
 
 // For tests and the console.
 window.rubaiVision = {

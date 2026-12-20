@@ -171,6 +171,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
   transform: scale(1.02);
   transition: box-shadow 0.25s, border-color 0.25s, transform 0.25s var(--spring);
 }
+.chat-window.resizing {
+  border-color: rgba(159, 225, 255, 0.9);
+  box-shadow: var(--glass-rim), var(--glass-shadow-lift), 0 0 0 2px rgba(159, 225, 255, 0.45), 0 0 48px rgba(47, 168, 255, 0.5);
+  animation: none;
+}
 .chat-window.flung {
   pointer-events: none;
   opacity: 0;
