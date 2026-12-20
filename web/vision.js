@@ -6,6 +6,8 @@
 //   - frame a rectangle with both hands: a chat window opens there
 //   - point at a window and rest a moment: it follows your finger
 //   - throw a held window hard to the left or the right: it closes
+//   - frame a rectangle over an open window: it stretches or shrinks with
+//     your hands
 //   - point at a button or a link and rest a moment: it is clicked
 // Hand control then follows you on the other pages, the camera in a corner.
 
@@ -135,10 +137,11 @@ function windowAt(x, y) {
 }
 
 function markWindows() {
-  const { grabbed, cursor } = Hands.tracker.state;
+  const { grabbed, cursor, resizing } = Hands.tracker.state;
   const hover = cursor && grabbed === null ? windowAt(cursor.x, cursor.y) : null;
   for (const win of windows.values()) {
     win.el.classList.toggle("grabbed", win.id === grabbed);
+    win.el.classList.toggle("resizing", win.id === resizing);
     win.el.classList.toggle("hover", win.id === hover);
   }
 }
@@ -154,6 +157,9 @@ function onGesture(event) {
     win.place(event.x + win.offset.x, event.y + win.offset.y);
   } else if (event.type === "fling" && win) {
     win.fling(event.direction);
+  } else if (event.type === "resize" && win) {
+    win.raise();
+    win.resize(event.box);
   }
 }
 
@@ -199,6 +205,17 @@ class ChatWindow {
     this.el.style.transform = "";
     this.el.style.left = `${Math.round(this.x)}px`;
     this.el.style.top = `${Math.round(this.y)}px`;
+  }
+
+  // Fills the box framed by the hands, never smaller than a usable chat.
+  resize(box) {
+    const { width, height } = stageSize();
+    const w = Math.min(Math.max(box.width, MIN_W), width - 16);
+    const h = Math.min(Math.max(box.height, MIN_H), height - 16);
+    this.el.style.width = `${Math.round(w)}px`;
+    this.el.style.height = `${Math.round(h)}px`;
+    this.place(box.x + (box.width - w) / 2, box.y + (box.height - h) / 2);
+    this.log.scrollTop = this.log.scrollHeight;
   }
 
   raise() {
@@ -320,6 +337,7 @@ let queue = Promise.resolve();
 // ------------------------------------------------------------ wiring
 Hands.configure({ frames: true });
 Hands.resolve = resolve;
+Hands.windowAt = windowAt;
 Hands.onHands = onHands;
 Hands.onGesture = onGesture;
 Hands.onStop = stopped;

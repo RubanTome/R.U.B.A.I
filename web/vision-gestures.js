@@ -16,7 +16,10 @@
      window follows the finger like on a touch screen. Open or close the hand
      to let it go.
    - Fling: while holding a window, throw it hard to the left or the right
-     and it flies off and closes, like swiping away a card. */
+     and it flies off and closes, like swiping away a card.
+   - Resize: frame a rectangle over a window that is already open (the
+     middle of the frame on it). Held a moment, the window snaps to the
+     frame, then stretches or shrinks with the hands until they let go. */
 (function (root) {
   "use strict";
 
@@ -27,6 +30,8 @@
 
   const DEFAULTS = {
     frameHoldMs: 650, // keep the frame still this long to open a window
+    resizeHoldMs: 300, // and this long over an open window to start resizing it
+    resizeGraceMs: 300, // resizing ends when the frame is lost this long
     frameGraceMs: 180, // a frame lost for less than this still counts
     frameDrift: 0.07, // the frame may move this much (share of the diagonal) while held
     frameMinWidth: 0.14, // smallest frame, share of the stage width
@@ -122,16 +127,20 @@
   //   {type: "click", id, x, y}       click what the finger rested on
   //   {type: "fling", id, direction}  the held window was thrown "left" or "right":
   //                                   close it (it is let go, no "release" follows)
+  //   {type: "resize", id, box}       a frame made over a window: give it this box
+  //   {type: "resize-end", id}        the hands let the frame go: the size stays
   // and `state` says what to draw: the finger cursor, the frame being held.
   class GestureTracker {
-    constructor({ hitTest = () => null, options = {} } = {}) {
+    constructor({ hitTest = () => null, windowAt = () => null, options = {} } = {}) {
       this.hitTest = hitTest;
+      this.windowAt = windowAt; // (x, y) => id of the window there, or null
       this.o = { ...DEFAULTS, ...options };
       this.reset();
     }
 
     reset() {
-      this.frame = null; // {box, anchor, since, seen}
+      this.frame = null; // {box, anchor, since, seen, target}
+      this.resizing = null; // {id, box, seen}: a window follows the frame
       this.armed = true;
       this.lastBoxAt = -Infinity;
       this.cursor = null; // smoothed finger {x, y}
@@ -141,7 +150,7 @@
       this.clicked = null; // clicked target: no second click before leaving it
       this.trail = []; // recent finger positions {x, y, t} while a window is held
       this.swipe = null; // the last throw measured: {direction, speed, distance}
-      this.state = { hands: 0, cursor: null, dwell: 0, grabbed: null, frame: null, progress: 0 };
+      this.state = { hands: 0, cursor: null, dwell: 0, grabbed: null, frame: null, progress: 0, resizing: null };
     }
 
     update(hands, now, size) {
@@ -151,11 +160,13 @@
 
       // Frame (two hands): takes over pointing while it is made.
       const box = this.o.frames && poses.length >= 2 ? frameBox(poses[0], poses[1], size, this.o) : null;
-      this.trackFrame(box, now, size, events);
+      if (this.resizing) this.trackResize(box, now, events);
+      else this.trackFrame(box, now, size, events);
+      this.state.resizing = this.resizing ? this.resizing.id : null;
 
       // Point (one index finger). Two L hands never point.
       let pointer = null;
-      if (!box && !this.frame && !(poses.length >= 2 && poses.every((p) => p.lShape))) {
+      if (!box && !this.frame && !this.resizing && !(poses.length >= 2 && poses.every((p) => p.lShape))) {
         pointer = poses.find((p) => p.pointing && !p.lShape) || poses.find((p) => p.pointing) || null;
       }
       this.trackPointer(pointer, now, events, size);
@@ -175,7 +186,9 @@
       this.lastBoxAt = now;
       const diagonal = Math.hypot(size.width, size.height);
       if (!this.frame || boxDrift(box, this.frame.anchor) > o.frameDrift * diagonal) {
-        this.frame = { box, anchor: box, since: now, seen: now };
+        // Made over an open window: it resizes that window instead.
+        const target = this.windowAt(box.x + box.width / 2, box.y + box.height / 2);
+        this.frame = { box, anchor: box, since: now, seen: now, target: target ?? null };
       } else {
         // Soften the jitter of the fingertips.
         const k = 0.35, f = this.frame.box;
@@ -188,16 +201,47 @@
         this.frame.seen = now;
       }
       if (!this.armed) this.frame.since = now; // held on after a window opened: wait
-      const progress = Math.min(1, (now - this.frame.since) / o.frameHoldMs);
+      const target = this.frame.target;
+      const hold = target !== null ? o.resizeHoldMs : o.frameHoldMs;
+      const progress = Math.min(1, (now - this.frame.since) / hold);
       this.state.frame = this.frame.box;
       this.state.progress = this.armed ? progress : 0;
-      if (this.armed && progress >= 1) {
+      if (this.armed && progress >= 1 && target !== null) {
+        this.resizing = { id: target, box: { ...this.frame.box }, seen: now };
+        events.push({ type: "resize", id: target, box: { ...this.frame.box } });
+        this.frame = null;
+        this.state.frame = null;
+        this.state.progress = 0;
+      } else if (this.armed && progress >= 1) {
         events.push({ type: "frame", box: { ...this.frame.box } });
         this.armed = false;
         this.frame = null;
         this.state.frame = null;
         this.state.progress = 0;
       }
+    }
+
+    // A window follows the frame, however far it goes, until it is dropped.
+    trackResize(box, now, events) {
+      const r = this.resizing;
+      if (box) {
+        const k = 0.5, f = r.box;
+        r.box = {
+          x: f.x + (box.x - f.x) * k,
+          y: f.y + (box.y - f.y) * k,
+          width: f.width + (box.width - f.width) * k,
+          height: f.height + (box.height - f.height) * k,
+        };
+        r.seen = now;
+        this.lastBoxAt = now;
+        events.push({ type: "resize", id: r.id, box: { ...r.box } });
+      } else if (now - r.seen > this.o.resizeGraceMs) {
+        events.push({ type: "resize-end", id: r.id });
+        this.resizing = null;
+        this.armed = false; // no new window from the same hands
+      }
+      this.state.frame = null;
+      this.state.progress = 0;
     }
 
     trackPointer(pose, now, events, size = { width: 1, height: 1 }) {
@@ -307,6 +351,8 @@
     forget(id) {
       if (this.grabbed === id) this.grabbed = null;
       if (this.hover && this.hover.id === id) this.hover = null;
+      if (this.resizing && this.resizing.id === id) this.resizing = null;
+      if (this.frame && this.frame.target === id) this.frame.target = null;
     }
   }
 
