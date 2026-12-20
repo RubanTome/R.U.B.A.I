@@ -385,3 +385,12 @@ def test_show_image_says_when_nothing_is_found():
     assert "No picture" in control.call("app_show_image", {"query": "zzz"})
     assert "Give" in control.call("app_show_image", {"query": " "})
     assert control.finish() == []
+
+
+def test_image_search_endpoint():
+    app = create_app(
+        ApiBrain(client=object()), transcriber=object(), notion=FakeNotion()
+    )
+    app.state.control.find_images = lambda q: PICTURES if q else []
+    data = TestClient(app).get("/api/image-search", params={"q": "tesla"}).json()
+    assert data == {"query": "tesla", "pictures": PICTURES}

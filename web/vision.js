@@ -541,7 +541,9 @@ async function send(text) {
   }
   setVoice("thinking", text);
   sessionStorage.removeItem("rubai.typed"); // spoken question, spoken answer
-  const screen = `page=vision; hands circle=${spot ? "yes" : "no"}; windows=${windows.size}`;
+  // Told to the AI with the question: where a picture asked for goes.
+  const circle = spot ? "yes (app_show_image puts a web picture there)" : "no";
+  const screen = `page=vision; hands circle=${circle}; windows=${windows.size}`;
   const speaker = Rubai.readAloud() ? Rubai.liveSay() : null;
   const done = await Rubai.chat(text, { screen }, { speaker, handlers, home: "/" }).catch((err) => ({
     type: "error",
