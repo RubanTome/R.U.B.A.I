@@ -26,10 +26,43 @@ per request.
 
 ## Run it on your computer
 
-```bash
+### The quick way: one command
+
+Install once, from the folder you cloned:
+
+```powershell
 git clone https://github.com/RubanTome/R.U.B.A.I.git
 cd R.U.B.A.I
 
+# Windows (PowerShell)
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+
+# Linux / macOS
+sh scripts/install.sh
+```
+
+The installer creates the Python environment (`.venv`), installs the
+dependencies and adds the `rubai` command to your terminal. Open a **new**
+terminal, then from any folder:
+
+```
+rubai start
+```
+
+R.U.B.A.I shows its logo and settings, starts everything, waits until the app
+answers and opens it in your browser. Ctrl+C stops it.
+
+| Command | What it does |
+|---|---|
+| `rubai start` (or just `rubai`) | Starts R.U.B.A.I and opens it. Options: `--no-browser`, `--app` (a window without tabs, Edge or Chrome), `--port 8001`, `--verbose` |
+| `rubai doctor` | Checks Python, Claude Code, Ollama, your settings and the port |
+| `rubai update` | Downloads the latest version (`git pull`) and its dependencies |
+| `rubai pc ...` | Runs the PC agent (same options as `python -m rubai.pc_agent`) |
+| `rubai version` | Prints the version |
+
+### By hand
+
+```bash
 # 1. Isolated Python environment
 python -m venv .venv
 source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
