@@ -153,7 +153,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 
 /* ------------------------------------------------------------ chat windows */
 .chat-window {
-  position: absolute;
+  position: absolute; left: 0; top: 0; /* placed with `translate` */
   display: flex; flex-direction: column;
   min-width: 260px; min-height: 200px;
   border-radius: 22px;
@@ -298,7 +298,7 @@ body.hands-live .hud-bar { background: rgba(10, 20, 46, 0.72); }
 
 /* A picture from the web, where the circle was. */
 .picture-window {
-  position: absolute; margin: 0;
+  position: absolute; left: 0; top: 0; margin: 0;
   display: flex; flex-direction: column;
   border-radius: 22px; overflow: hidden;
   background: rgba(10, 20, 46, 0.84);

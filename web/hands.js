@@ -14,7 +14,7 @@
      layout(mode, stage)       "corner" (default) or "full": the video fills `stage`
      resolve = (x, y) => ...   what the finger points at (see defaultResolve)
      onHands(hands, state)     called each frame with the hands in screen pixels
-     windowAt = (x, y) => ...  the chat window at that point (frame over it = resize)
+     windows = () => [...]     the open windows {id, x, y, width, height} (pinch = resize)
      onGesture(event)          frame / grab / move / release / fling / click / resize
      fullscreen()              toggle the browser's full screen */
 (function () {
@@ -465,7 +465,7 @@
     },
     remembered: () => sessionStorage.getItem(KEY) === "on",
     resolve: defaultResolve,
-    windowAt: () => null, // (x, y) => the chat window there, for the resize gesture
+    windows: () => [], // the open windows {id, x, y, width, height}, for the pinch resize
     onHands: () => {},
     onGesture: () => {},
     onStop: () => {},
@@ -473,7 +473,7 @@
     configure({ frames = false } = {}) {
       tracker = new RubaiGestures.GestureTracker({
         hitTest: (x, y) => api.resolve(x, y),
-        windowAt: (x, y) => api.windowAt(x, y),
+        windows: () => api.windows(),
         // The points are already smoothed (One Euro): follow them closely.
         options: { frames, smoothing: 0.85 },
       });
