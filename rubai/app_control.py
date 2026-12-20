@@ -217,7 +217,7 @@ class AppControl:
             "app_settings": self.settings,
             "app_conversations": self.conversations,
             "app_delete_conversation": self.delete_conversation,
-            "app_show_image": self.show_image,
+            "app_picture": self.picture,
         }
 
     # -------------------------------------------------------- one answer
@@ -510,9 +510,22 @@ class AppControl:
         return f"Deleted {chat['title']!r}."
 
     # -------------------------------------------------------- Vision
-    def show_image(self, query: str) -> str:
-        """A web picture on the Vision page, inside the circle of the hands."""
-        query = query.strip()
+    def picture(self, action: str = "show", query: str = "") -> str:
+        """Web pictures on the Vision page, in the circle of the hands.
+
+        show: a new picture; replace: a new picture in place of the last one
+        (no query: another result of the same search); another: the next
+        result of the last search; close / close_all: take them away.
+        """
+        action, query = action.strip().lower(), query.strip()
+        if action == "replace" and not query:
+            action = "another"
+        if action in ("another", "close", "close_all"):
+            self._push(do="vision_picture", action=action)
+            return {"another": "Showing another picture.", "close": "Closed.",
+                    "close_all": "Closed all the pictures."}[action]  # fmt: skip
+        if action not in ("show", "replace"):
+            return "Actions: show, replace, another, close, close_all."
         if not query:
             return "Give what to look for."
         pictures = self.find_images(query)
@@ -523,7 +536,14 @@ class AppControl:
             )
         if "page=vision" not in self.screen:
             self._push(do="navigate", to="/vision")
-        self._push(do="vision_image", query=query, pictures=pictures)
+        command: dict[str, Any] = {
+            "do": "vision_image",
+            "query": query,
+            "pictures": pictures,
+        }
+        if action == "replace":
+            command["replace"] = True
+        self._push(**command)
         return f"Shown on Vision: {pictures[0]['title'] or query}."
 
 
