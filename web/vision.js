@@ -258,6 +258,10 @@ class ChatWindow {
     if (!text || this.send.disabled) return;
     this.input.value = "";
     this.send.disabled = true;
+    // Typed here: the answer is only written, never said (as on the Voice
+    // page). Kept for the tab so a page the answer moves to stays silent too.
+    sessionStorage.setItem("rubai.typed", "1");
+    Rubai.stopSpeaking();
     this.add("user", text);
     const bubble = this.add("assistant", "");
     bubble.classList.add("thinking");
@@ -284,17 +288,15 @@ class ChatWindow {
         this.el.querySelector(".cw-title").textContent = title;
       }
     }
-    // Shown as it is written, and said aloud if the voice is on.
+    // Shown as it is written. A typed question gets a written answer only.
     let written = "";
-    const voice = Rubai.readAloud() ? Rubai.liveSay() : null;
     const speaker = {
       feed: (chunk) => {
         written += chunk;
         bubble.textContent = written;
         this.log.scrollTop = this.log.scrollHeight;
-        if (voice) voice.feed(chunk);
       },
-      stop: () => voice && voice.stop(),
+      stop: () => {},
     };
     const done = await Rubai.chat(
       text,
@@ -302,7 +304,6 @@ class ChatWindow {
       { speaker, handlers: {}, home: "/" },
     );
     if (done.left) return;
-    if (voice) voice.finish();
     if (done.type === "done") {
       bubble.textContent = done.reply || written || "…";
     } else {
@@ -343,7 +344,7 @@ window.addEventListener("resize", resizeCanvas);
 if (Hands.remembered()) start();
 
 // Sent here by a voice command: say the rest of the answer.
-Rubai.resume({}, "/", (reply) => Rubai.speak(reply), () => {});
+Rubai.resume({}, "/", (reply) => Rubai.readAloud() && Rubai.speak(reply), () => {});
 
 // For tests and the console.
 window.rubaiVision = { windows, openWindow };
