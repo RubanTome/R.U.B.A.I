@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.5.0](https://github.com/RubanTome/R.U.B.A.I/compare/rubai-v0.4.0...rubai-v0.5.0) (2026-12-20)
+
+
+### ✨ Features
+
+* start R.U.B.A.I with one command (rubai start) ([#58](https://github.com/RubanTome/R.U.B.A.I/issues/58)) ([1b6865d](https://github.com/RubanTome/R.U.B.A.I/commit/1b6865da741a4c67939b632b025a08d7590771b4))
+* **vision:** close a chat window by throwing it left or right ([#57](https://github.com/RubanTome/R.U.B.A.I/issues/57)) ([e2545e3](https://github.com/RubanTome/R.U.B.A.I/commit/e2545e3b776d8b95907cf72a0dae9d45c8f95c7c))
+* **vision:** close, replace or change a picture by voice ([c2d77e3](https://github.com/RubanTome/R.U.B.A.I/commit/c2d77e3f02d3f0edec41081c802e71a22997899d))
+* **vision:** keep listening between claps, real logos, pictures closed or replaced by voice ([46bf1fa](https://github.com/RubanTome/R.U.B.A.I/commit/46bf1fad868dcd2ea6dcb89c2f957abccec51800))
+* **vision:** keep listening between two double claps ([1403d1f](https://github.com/RubanTome/R.U.B.A.I/commit/1403d1f6ea78fb96e8118557a61c2d9e00a1c338))
+* **vision:** pinch to resize windows, hand tracking in a worker ([#63](https://github.com/RubanTome/R.U.B.A.I/issues/63)) ([a4ca56b](https://github.com/RubanTome/R.U.B.A.I/commit/a4ca56ba4e45fd8807c870cb568549e979ee3ed1))
+* **vision:** resize chat windows with the hands, silent answers to typed messages ([#60](https://github.com/RubanTome/R.U.B.A.I/issues/60)) ([0a8c526](https://github.com/RubanTome/R.U.B.A.I/commit/0a8c5260dea4aeebcd0d670c982b9c5ec71ce9da))
+* **vision:** wake the voice assistant with two claps, show a picture in a hand circle ([#61](https://github.com/RubanTome/R.U.B.A.I/issues/61)) ([88505d0](https://github.com/RubanTome/R.U.B.A.I/commit/88505d014d824103d4a6c0acc486496480fde78d))
+
+
+### 🐛 Bug Fixes
+
+* **vision:** find the picture asked for and put it in the hands' circle ([#62](https://github.com/RubanTome/R.U.B.A.I/issues/62)) ([0abd032](https://github.com/RubanTome/R.U.B.A.I/commit/0abd0323809ad8fccd34492b8dcf30745b1c3683))
+* **vision:** make the two-hand pinch resize easy to catch ([#64](https://github.com/RubanTome/R.U.B.A.I/issues/64)) ([161300f](https://github.com/RubanTome/R.U.B.A.I/commit/161300fe7be6ec595da82ed6acafca66e2b16ea6))
+* **vision:** show the real logo when a logo is asked for ([cf2444f](https://github.com/RubanTome/R.U.B.A.I/commit/cf2444f9554d3eff0e992eb1b758430e8eb51558))
+
+
+### 📝 Documentation
+
+* **vision:** continuous listening and pictures by voice ([6896b65](https://github.com/RubanTome/R.U.B.A.I/commit/6896b655e63e3979508103fd8c9f6f1542c6cdae))
+
 ## [0.4.0](https://github.com/RubanTome/R.U.B.A.I/compare/rubai-v0.3.0...rubai-v0.4.0) (2026-12-19)
 
 
