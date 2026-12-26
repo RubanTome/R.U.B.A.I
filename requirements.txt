@@ -5,7 +5,7 @@ uvicorn[standard]>=0.30
 # The PC agent's link to the server (also used by uvicorn for websockets)
 websockets>=13
 python-dotenv>=1.2.4
-mcp>=2.3
+mcp>=2.4.1
 # Plugin secrets go to the system vault (Windows Credential Manager, Keychain...)
 keyring>=25
 faster-whisper>=1.2.1
