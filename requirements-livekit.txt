@@ -3,4 +3,4 @@
 -r requirements.txt
 livekit-agents>=1.9,<2
 livekit-plugins-silero>=1.9,<2
-livekit-api>=1.0
+livekit-api>=2.1.0
